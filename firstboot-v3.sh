@@ -3278,19 +3278,26 @@ cp "/mnt/sig-media/$TPL_NAME" /tmp/decoder.qcow2; CPRC=$?
 umount /mnt/sig-media 2>/dev/null; losetup -d "$LO" 2>/dev/null
 [ $CPRC -ne 0 ] && { say "import: copy failed rc=$CPRC"; rm -f /tmp/decoder.qcow2; exit 1; }
 
-# ── size the VM to this host: all CPUs minus one HT pair, RAM minus 2G ──
+# ── size the VM to this host: all CPUs minus one HT pair, RAM minus 3840 MB ──
+# The host keeps ~2 GB beyond the VM's pinned memory, plus a 1.8 GB margin
+# (AC1SN 2026-11-25); pm-memory's HOST_RESERVE_MB holds the same number.
 MEMTOT=$(free -m | awk 'NR==2{print $2}')
-VMMEM=$(( MEMTOT - 2048 )); [ "$VMMEM" -lt 4096 ] && VMMEM=4096
+VMMEM=$(( MEMTOT - 3840 )); [ "$VMMEM" -lt 4096 ] && VMMEM=4096
 # The BIOS's graphics carve-out (UMA frame buffer) hides RAM from MemTotal:
 # every Beelink shipped with 3-4 GB of 16 reserved (N8UR, 2026-11-17).  A
 # headless host needs 64 MB.  Only a person at the console can change it;
-# after that, pm-memory --apply grows the VM at its next restart.
+# after that, pm-memory-boot.service grows the VM at the host's next boot.
 VRAM_MB=$(for f in /sys/class/drm/card*/device/mem_info_vram_total; do
             [ -r "$f" ] && echo $(( $(cat "$f") / 1048576 )); done | sort -n | tail -1)
 if [ -n "$VRAM_MB" ] && [ "$VRAM_MB" -gt 512 ]; then
-  say "import: WARN the BIOS reserves ${VRAM_MB} MB of RAM for the integrated GPU; set UMA Frame Buffer Size to 64 MB at the console, then run pm-memory --apply (the VM gains about ${VRAM_MB} MB at its next restart)"
+  say "import: WARN the BIOS reserves ${VRAM_MB} MB of RAM for the integrated GPU; set UMA Frame Buffer Size to 64 MB at the console; the host then gives the VM about ${VRAM_MB} MB more at its next boot"
 fi
 [ -f "$SIG/scripts/proxmox/pm-memory.py" ] && install -m 755 "$SIG/scripts/proxmox/pm-memory.py" /usr/local/sbin/pm-memory
+if [ -f "$SIG/scripts/proxmox/pm-memory-boot.service" ] && [ -x /usr/local/sbin/pm-memory ]; then
+  install -m 644 "$SIG/scripts/proxmox/pm-memory-boot.service" /etc/systemd/system/pm-memory-boot.service
+  systemctl daemon-reload 2>/dev/null
+  systemctl enable pm-memory-boot.service 2>/dev/null
+fi
 [ -f "$SIG/scripts/proxmox/pm-firmware.py" ] && install -m 755 "$SIG/scripts/proxmox/pm-firmware.py" /usr/local/sbin/pm-firmware
 LAYOUT_OK=0
 if [ -x "$SIG/scripts/proxmox/host-discover.sh" ]; then

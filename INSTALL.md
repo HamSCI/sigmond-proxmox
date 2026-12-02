@@ -549,19 +549,27 @@ updated as the wizard changes.*
 
 Change the setting first: someone at the station powers it off, enters BIOS
 setup, sets **UMA Frame Buffer Size** to **64M** (§5 step 2), and powers it
-back on. Then, on the Proxmox host (`ssh root@<host>` or the host console):
+back on. From v3.96 that does the whole job: as the host boots, before it
+starts the station, `pm-memory-boot.service` gives the station the host's
+memory less 3840 MB. The host keeps about 2 GB for itself and a 1.8 GB margin
+(AC1SN, 2026-11-25). Its journal says what it did:
 
-    pm-memory            # shows the RAM the host now sees and what the station holds
-    pm-memory --apply    # gives the station the extra RAM at its next restart
+    journalctl -t pm-memory -b    # on the Proxmox host
+
+It grows the station, and shrinks it only when the station would no longer
+fit (for example, after someone loads BIOS defaults and the graphics
+reservation comes back). `pm-align` installs the service on an existing host.
+
+On a host older than v3.96, raise the station by hand on the Proxmox host
+(`ssh root@<host>`): read the host's memory with `free -m` (the `total`
+column, in MB), subtract 3840, and run
+
+    qm set 100 --memory <that number>
     qm reboot 100        # restarts the station now (it stops recording for a minute or two)
 
-`pm-memory` arrives with v3.93.  On an earlier release, read the host's memory
-with `free -m` (the `total` column, in MB), subtract 2048, and run
-`qm set 100 --memory <that number>` before the `qm reboot`.
-
-`pm-memory` never restarts the station itself. Leave out the `qm reboot` and
-the station picks up the memory the next time it restarts for any reason.
-`pm-align` installs `pm-memory` and prints its one-line finding on each run.
+Don't use `pm-memory --apply` from v3.93-v3.95 for this: it leaves the host
+only 2048 MB, which proved too little. `pm-memory` (no options) still reports
+what the host sees and what the station holds.
 
 ## 12. Moving a station (staged in one place, deployed in another)
 
