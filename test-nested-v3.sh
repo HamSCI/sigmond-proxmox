@@ -2988,7 +2988,7 @@ STANDINEOF
     # gateway's config, satisfies its condition).  GW lines name each
     # per-gateway session; GWN counts them, GWON the enabled ones, GWOFF the
     # disabled and stopped ones.
-    rac_units(){ $SSHN "echo WISH:\$(cat /etc/sigmond-appliance/rac-desired 2>/dev/null); echo BY:\$(awk '{print \$3}' /etc/sigmond-appliance/rac-changed 2>/dev/null); echo UNIT:\$(systemctl is-enabled sigmond-rac-host 2>&1)/\$(systemctl is-active sigmond-rac-host 2>&1); n=0; on=0; off=0; for t in /etc/sigmond/frpc-host-*.toml; do [ -e \"\$t\" ] || continue; g=\${t##*/frpc-host-}; g=\${g%.toml}; e=\$(systemctl is-enabled sigmond-rac-host@\$g.service 2>&1); a=\$(systemctl is-active sigmond-rac-host@\$g.service 2>&1); echo GW_\$g:\$e/\$a; n=\$((n+1)); [ \"\$e\" = enabled ] && on=\$((on+1)); [ \"\$e/\$a\" = disabled/inactive ] && off=\$((off+1)); done; echo GWN:\$n; echo GWON:\$on; echo GWOFF:\$off; for s in ssh web station gmag; do echo SOCK_\$s:\$(systemctl is-enabled sigmond-vm-\$s-relay.socket 2>&1)/\$(systemctl is-active sigmond-vm-\$s-relay.socket 2>&1); done; test -s /etc/sigmond/frpc-host.toml && echo TOMLKEPT:1 || echo TOMLKEPT:0; echo END:1" 2>&1; }
+    rac_units(){ $SSHN "echo WISH:\$(cat /etc/sigmond-appliance/rac-desired 2>/dev/null); echo BY:\$(awk '{print \$3}' /etc/sigmond-appliance/rac-changed 2>/dev/null); echo UNIT:\$(systemctl is-enabled sigmond-rac-host 2>&1)/\$(systemctl is-active sigmond-rac-host 2>&1); n=0; on=0; off=0; for t in /etc/sigmond/frpc-host-*.toml; do [ -e \"\$t\" ] || continue; g=\${t##*/frpc-host-}; g=\${g%.toml}; e=\$(systemctl is-enabled sigmond-rac-host@\$g.service 2>&1); a=\$(systemctl is-active sigmond-rac-host@\$g.service 2>&1); echo GW_\$g:\$e/\$a; n=\$((n+1)); [ \"\$e\" = enabled ] && on=\$((on+1)); [ \"\$e/\$a\" = disabled/inactive ] && off=\$((off+1)); done; echo GWN:\$n; echo GWON:\$on; echo GWOFF:\$off; for s in ssh web station gmag carrier; do echo SOCK_\$s:\$(systemctl is-enabled sigmond-vm-\$s-relay.socket 2>&1)/\$(systemctl is-active sigmond-vm-\$s-relay.socket 2>&1); done; test -s /etc/sigmond/frpc-host.toml && echo TOMLKEPT:1 || echo TOMLKEPT:0; echo END:1" 2>&1; }
     # rac_on_ok / rac_off_ok <probe>: the units after on, and after off.  A
     # station from before the two-gateway wizard (v3.82 and older, which the
     # update test installs first) holds no per-gateway config, and its legacy
@@ -3001,12 +3001,15 @@ STANDINEOF
         echo "$1" | grep -qx 'UNIT:disabled/inactive' && { [ "${n:-0}" = 0 ] || [ "$(rr_tok GWOFF "$1")" = "$n" ]; }; }
     remote on rr3-on
     [ "$RR" = down ] && [ "$GQ_RC" = 3 ] || rr_fatal "smd remote on against the stand-in: want 'wanted on, not up' exit 3 (registered, no channel), got '${RR:-nothing}' exit $GQ_RC"
-    R3=$($SSHN "echo RACN:\$(cat /etc/sigmond-appliance/rac-number 2>/dev/null); grep -c '^user = \"0123456789abcdef\"' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/TOML:/'; grep -c '^name = ' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/PROXIES:/'; echo UNIT:\$(systemctl is-enabled sigmond-rac-host 2>&1); echo TIMER:\$(systemctl is-enabled sigmond-rac-register.timer 2>&1); echo END:1" 2>&1)
+    R3=$($SSHN "echo RACN:\$(cat /etc/sigmond-appliance/rac-number 2>/dev/null); grep -c '^user = \"0123456789abcdef\"' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/TOML:/'; grep -c '^name = ' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/PROXIES:/'; grep -c '^name = \".*-vm-carrier\"' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/CARRIER:/'; echo UNIT:\$(systemctl is-enabled sigmond-rac-host 2>&1); echo TIMER:\$(systemctl is-enabled sigmond-rac-register.timer 2>&1); echo END:1" 2>&1)
     echo "$R3" | sed 's/^/      /'
     nh_ok "$R3" || { say "FATAL: the nested host gave no answer to the registration probe (ssh failed; not a verdict)"; exit 1; }
     echo "$R3" | grep -qx 'RACN:599'      || { say "FATAL: the registration's RAC number did not reach /etc/sigmond-appliance/rac-number"; exit 1; }
     echo "$R3" | grep -qx 'TOML:1'        || { say "FATAL: frpc-host.toml does not carry the registered account"; exit 1; }
-    echo "$R3" | grep -qx 'PROXIES:6'     || { say "FATAL: frpc-host.toml does not declare six channels"; exit 1; }
+    # Seven channels since sigmond d47f9b3 (11-24): the six of v3.71 plus vm-carrier, the decoder VM's :8089
+    # (wspr-recorder's carrier browser), which the wizard emits on every Proxmox host.
+    echo "$R3" | grep -qx 'PROXIES:7'     || { say "FATAL: frpc-host.toml does not declare seven channels"; exit 1; }
+    echo "$R3" | grep -qx 'CARRIER:1'     || { say "FATAL: frpc-host.toml declares no <site>-vm-carrier channel"; exit 1; }
     R3U=$(rac_units); echo "$R3U" | grep -E '^(UNIT|GW)' | sed 's/^/      /'
     nh_ok "$R3U" || { say "FATAL: the nested host gave no answer to the unit probe after smd remote on (ssh failed; not a verdict)"; exit 1; }
     rac_on_ok "$R3U" || { say "FATAL: after smd remote on, the tunnel units are not as they should be (every per-gateway unit enabled and the legacy unit disabled; or, with no per-gateway config, the legacy unit enabled)"; exit 1; }
@@ -3041,18 +3044,18 @@ RR3BEOF
     [ "$(rr_tok SITEOK "$R3B")" = 1 ] || { say "FATAL: the registration named the station '$(rr_tok SITEGOT "$R3B")', not N0CALL_T1"; exit 1; }
     [ "$(rr_tok PUBOK "$R3B")" = 1 ]  || { say "FATAL: the registration's pubkey is not the content of /root/.ssh/id_ed25519.pub on the host"; exit 1; }
     [ "$(rr_tok KEYSOK "$R3B")" = 1 ] || { say "FATAL: registration sent something besides the station's name and the host's public key"; exit 1; }
-    say "registered through the stand-in: RAC 599, six channels declared, name N0CALL_T1 and the host's key sent and nothing else ✓"
+    say "registered through the stand-in: RAC 599, seven channels declared (vm-carrier among them), name N0CALL_T1 and the host's key sent and nothing else ✓"
 
     say "── remote access 4: off stops the host's units and survives a reboot"
     remote off rr4-off
     [ "$RR" = off ] && [ "$GQ_RC" = 0 ] || rr_fatal "smd remote off: want 'off' exit 0, got '${RR:-nothing}' exit $GQ_RC"
-    # All four relay sockets (the switch's SOCKETS list, sigmond-wizard.sh).
+    # All five relay sockets (the switch's SOCKETS list, sigmond-wizard.sh; carrier since sigmond d47f9b3).
     R4=$(rac_units); echo "$R4" | sed 's/^/      /'
     nh_ok "$R4" || { say "FATAL: the nested host gave no answer to the unit probe after smd remote off (ssh failed; not a verdict)"; exit 1; }
     echo "$R4" | grep -qx 'WISH:off' && echo "$R4" | grep -qx 'BY:vm' \
         || { say "FATAL: the host did not record the wish off, asked from the VM"; exit 1; }
     rac_off_ok "$R4" || { say "FATAL: a tunnel unit (legacy or per-gateway) is still enabled or running after smd remote off"; exit 1; }
-    for s in ssh web station gmag; do
+    for s in ssh web station gmag carrier; do
         echo "$R4" | grep -qx "SOCK_$s:disabled/inactive" || { say "FATAL: the $s relay socket is still enabled or listening after smd remote off"; exit 1; }
     done
     echo "$R4" | grep -qx 'TOMLKEPT:1' || { say "FATAL: smd remote off removed the registration"; exit 1; }
@@ -3117,7 +3120,7 @@ RR3BEOF
     nh_ok "$R4" || { say "FATAL: the nested host gave no answer to the unit probe after smd remote on (ssh failed; not a verdict)"; exit 1; }
     echo "$R4" | grep -qx 'WISH:on' && rac_on_ok "$R4" \
         || { say "FATAL: smd remote on did not enable the host's units again"; echo "$R4" | sed 's/^/      /'; exit 1; }
-    for s in ssh web station gmag; do
+    for s in ssh web station gmag carrier; do
         echo "$R4" | grep -q "^SOCK_$s:enabled/" || { say "FATAL: smd remote on did not enable the $s relay socket again"; echo "$R4" | sed 's/^/      /'; exit 1; }
     done
     say "on enabled the tunnel and the relays again ✓"
