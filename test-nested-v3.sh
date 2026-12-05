@@ -3001,15 +3001,21 @@ STANDINEOF
         echo "$1" | grep -qx 'UNIT:disabled/inactive' && { [ "${n:-0}" = 0 ] || [ "$(rr_tok GWOFF "$1")" = "$n" ]; }; }
     remote on rr3-on
     [ "$RR" = down ] && [ "$GQ_RC" = 3 ] || rr_fatal "smd remote on against the stand-in: want 'wanted on, not up' exit 3 (registered, no channel), got '${RR:-nothing}' exit $GQ_RC"
-    R3=$($SSHN "echo RACN:\$(cat /etc/sigmond-appliance/rac-number 2>/dev/null); grep -c '^user = \"0123456789abcdef\"' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/TOML:/'; grep -c '^name = ' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/PROXIES:/'; grep -c '^name = \".*-vm-carrier\"' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/CARRIER:/'; echo UNIT:\$(systemctl is-enabled sigmond-rac-host 2>&1); echo TIMER:\$(systemctl is-enabled sigmond-rac-register.timer 2>&1); echo END:1" 2>&1)
+    R3=$($SSHN "echo RACN:\$(cat /etc/sigmond-appliance/rac-number 2>/dev/null); grep -c '^user = \"0123456789abcdef\"' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/TOML:/'; grep -c '^name = ' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/PROXIES:/'; grep -c '^name = \".*-vm-carrier\"' /etc/sigmond/frpc-host.toml 2>/dev/null | sed 's/^/CARRIER:/'; grep -v '^[[:space:]]*#' /usr/local/sbin/sigmond-setup 2>/dev/null | grep -q 'vm-carrier' && echo WIZCARRIER:1 || echo WIZCARRIER:0; echo UNIT:\$(systemctl is-enabled sigmond-rac-host 2>&1); echo TIMER:\$(systemctl is-enabled sigmond-rac-register.timer 2>&1); echo END:1" 2>&1)
     echo "$R3" | sed 's/^/      /'
     nh_ok "$R3" || { say "FATAL: the nested host gave no answer to the registration probe (ssh failed; not a verdict)"; exit 1; }
     echo "$R3" | grep -qx 'RACN:599'      || { say "FATAL: the registration's RAC number did not reach /etc/sigmond-appliance/rac-number"; exit 1; }
     echo "$R3" | grep -qx 'TOML:1'        || { say "FATAL: frpc-host.toml does not carry the registered account"; exit 1; }
-    # Seven channels since sigmond d47f9b3 (11-24): the six of v3.71 plus vm-carrier, the decoder VM's :8089
-    # (wspr-recorder's carrier browser), which the wizard emits on every Proxmox host.
-    echo "$R3" | grep -qx 'PROXIES:7'     || { say "FATAL: frpc-host.toml does not declare seven channels"; exit 1; }
-    echo "$R3" | grep -qx 'CARRIER:1'     || { say "FATAL: frpc-host.toml declares no <site>-vm-carrier channel"; exit 1; }
+    # The image's own wizard sets the count.  Since sigmond d47f9b3 (11-24) it emits seven channels on every
+    # Proxmox host: the six of v3.71 plus vm-carrier, the decoder VM's :8089 (wspr-recorder's carrier
+    # browser), with a fifth relay socket.  An older image (the update test's v3.95 base) emits six.
+    if [ "$(rr_tok WIZCARRIER "$R3")" = 1 ]; then
+        RAC_NCH=7; RAC_NCH_WORD=seven; RAC_RELAYS="ssh web station gmag carrier"
+        echo "$R3" | grep -qx 'CARRIER:1' || { say "FATAL: the wizard knows vm-carrier, but frpc-host.toml declares no <site>-vm-carrier channel"; exit 1; }
+    else
+        RAC_NCH=6; RAC_NCH_WORD=six; RAC_RELAYS="ssh web station gmag"
+    fi
+    echo "$R3" | grep -qx "PROXIES:$RAC_NCH" || { say "FATAL: frpc-host.toml does not declare $RAC_NCH_WORD channels"; exit 1; }
     R3U=$(rac_units); echo "$R3U" | grep -E '^(UNIT|GW)' | sed 's/^/      /'
     nh_ok "$R3U" || { say "FATAL: the nested host gave no answer to the unit probe after smd remote on (ssh failed; not a verdict)"; exit 1; }
     rac_on_ok "$R3U" || { say "FATAL: after smd remote on, the tunnel units are not as they should be (every per-gateway unit enabled and the legacy unit disabled; or, with no per-gateway config, the legacy unit enabled)"; exit 1; }
@@ -3044,18 +3050,18 @@ RR3BEOF
     [ "$(rr_tok SITEOK "$R3B")" = 1 ] || { say "FATAL: the registration named the station '$(rr_tok SITEGOT "$R3B")', not N0CALL_T1"; exit 1; }
     [ "$(rr_tok PUBOK "$R3B")" = 1 ]  || { say "FATAL: the registration's pubkey is not the content of /root/.ssh/id_ed25519.pub on the host"; exit 1; }
     [ "$(rr_tok KEYSOK "$R3B")" = 1 ] || { say "FATAL: registration sent something besides the station's name and the host's public key"; exit 1; }
-    say "registered through the stand-in: RAC 599, seven channels declared (vm-carrier among them), name N0CALL_T1 and the host's key sent and nothing else ✓"
+    say "registered through the stand-in: RAC 599, $RAC_NCH_WORD channels declared, name N0CALL_T1 and the host's key sent and nothing else ✓"
 
     say "── remote access 4: off stops the host's units and survives a reboot"
     remote off rr4-off
     [ "$RR" = off ] && [ "$GQ_RC" = 0 ] || rr_fatal "smd remote off: want 'off' exit 0, got '${RR:-nothing}' exit $GQ_RC"
-    # All five relay sockets (the switch's SOCKETS list, sigmond-wizard.sh; carrier since sigmond d47f9b3).
+    # Every relay socket the image's wizard lists in SOCKETS (carrier since sigmond d47f9b3; RAC_RELAYS above).
     R4=$(rac_units); echo "$R4" | sed 's/^/      /'
     nh_ok "$R4" || { say "FATAL: the nested host gave no answer to the unit probe after smd remote off (ssh failed; not a verdict)"; exit 1; }
     echo "$R4" | grep -qx 'WISH:off' && echo "$R4" | grep -qx 'BY:vm' \
         || { say "FATAL: the host did not record the wish off, asked from the VM"; exit 1; }
     rac_off_ok "$R4" || { say "FATAL: a tunnel unit (legacy or per-gateway) is still enabled or running after smd remote off"; exit 1; }
-    for s in ssh web station gmag carrier; do
+    for s in $RAC_RELAYS; do
         echo "$R4" | grep -qx "SOCK_$s:disabled/inactive" || { say "FATAL: the $s relay socket is still enabled or listening after smd remote off"; exit 1; }
     done
     echo "$R4" | grep -qx 'TOMLKEPT:1' || { say "FATAL: smd remote off removed the registration"; exit 1; }
@@ -3120,7 +3126,7 @@ RR3BEOF
     nh_ok "$R4" || { say "FATAL: the nested host gave no answer to the unit probe after smd remote on (ssh failed; not a verdict)"; exit 1; }
     echo "$R4" | grep -qx 'WISH:on' && rac_on_ok "$R4" \
         || { say "FATAL: smd remote on did not enable the host's units again"; echo "$R4" | sed 's/^/      /'; exit 1; }
-    for s in ssh web station gmag carrier; do
+    for s in $RAC_RELAYS; do
         echo "$R4" | grep -q "^SOCK_$s:enabled/" || { say "FATAL: smd remote on did not enable the $s relay socket again"; echo "$R4" | sed 's/^/      /'; exit 1; }
     done
     say "on enabled the tunnel and the relays again ✓"
