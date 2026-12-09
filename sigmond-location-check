@@ -70,14 +70,32 @@ G = grid6(lat, lon)
 st = tomllib.load(open(sp_path, 'rb')).get('station', {})
 old_g = (st.get('grid_square') or '').strip()
 old_lat, old_lon = st.get('latitude'), st.get('longitude')
+import math
 moved = True
 if isinstance(old_lat, (int, float)) and isinstance(old_lon, (int, float)):
-    # ~50 m hysteresis: GPSDO jitter is metres, real moves are kilometres
-    moved = abs(lat - old_lat) > 0.0005 or abs(lon - old_lon) > 0.0005
-if old_g[:6].lower() == G.lower() and not moved:
+    # 50 m hysteresis, measured in METRES (great circle).  GPSDO jitter is
+    # metres, real moves are kilometres.  Raw degrees fail near a pole: at
+    # -89.998 a 0.0005 deg longitude step is under 1 cm, so jitter tripped
+    # it every tick (KC4AAA-2, 2026-12-08: psk-recorder restarted 896 times).
+    p1, p2 = math.radians(old_lat), math.radians(lat)
+    dp, dl = p2 - p1, math.radians(lon - old_lon)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    dist_m = 2 * 6371000.0 * math.asin(min(1.0, math.sqrt(a)))
+    moved = dist_m > 50.0
+else:
+    dist_m = float('inf')
+same_grid = old_g[:6].lower() == G.lower()
+if same_grid and not moved:
     # A valid fix agrees with the recorded position: the GPSDO is the
     # source, whatever an earlier operator entry labelled it.
     print('CURRENT' if st.get('location_source') == 'gpsdo' else 'RELABEL')
+    raise SystemExit
+if same_grid and dist_m < 10000.0:
+    # Moved, but within the same 6-char grid (a few km at most): every label
+    # the recorders send is unchanged, so record the position quietly (no
+    # backup, no restart).  A bigger jump with an unchanged grid string means
+    # the recorded grid was stale: take the full update below.
+    print('QUIET %s %.7f %.7f' % (G, lat, lon))
     raise SystemExit
 print('UPDATE %s %.7f %.7f %s' % (G, lat, lon, old_g or '(none)'))
 PYEOF
@@ -101,10 +119,9 @@ PYEOF
     env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND smd config render >/dev/null 2>&1 || say "WARN: config render failed after relabel"
     exit 0 ;;
 esac
-set -- $OUT; G="$2"; LAT="$3"; LON="$4"; OLDG="$5"
+set -- $OUT; KIND="$1"; G="$2"; LAT="$3"; LON="$4"; OLDG="${5:-}"
 
-say "GPSDO position is authoritative: $OLDG -> $G ($LAT, $LON) — updating station identity"
-cp -p "$SP" "$SP.bak-location-$(date +%Y%m%d-%H%M%S)"
+write_position() {
 python3 - "$SP" "$G" "$LAT" "$LON" <<'PYEOF'
 import re, sys
 p, g, lat, lon = sys.argv[1:5]
@@ -120,6 +137,22 @@ s = setkey(s, 'latitude', lat)
 s = setkey(s, 'longitude', lon)
 open(p, 'w').write(s)
 PYEOF
+}
+
+if [ "$KIND" = QUIET ]; then
+    # Same 6-char grid: re-render so coordination [host] carries the new
+    # coordinates, and leave the recorders running.
+    write_position
+    env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND smd config render >/dev/null 2>&1 || say "WARN: config render failed after quiet position update"
+    say "GPSDO position moved >50 m within grid $G ($LAT, $LON); recorded, recorders left running"
+    exit 0
+fi
+
+say "GPSDO position is authoritative: $OLDG -> $G ($LAT, $LON) — updating station identity"
+cp -p "$SP" "$SP.bak-location-$(date +%Y%m%d-%H%M%S)"
+# Keep the newest 5 backups; one per real move is plenty.
+ls -1t "$SP".bak-location-* 2>/dev/null | tail -n +6 | while read -r old; do rm -f -- "$old"; done
+write_position
 
 # Propagate: coordination/env re-render, then the site-timing
 # reconciliation (timestd [station], metrology envs, mag-recorder), then
