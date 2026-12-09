@@ -85,6 +85,12 @@ if isinstance(old_lat, (int, float)) and isinstance(old_lon, (int, float)):
 else:
     dist_m = float('inf')
 same_grid = old_g[:6].lower() == G.lower()
+if not moved and old_g:
+    # Under 50 m is never a move, whatever the 6-char grid says.  Near a
+    # pole the longitude-derived grid letters are noise: KC4AAA-1 (lat
+    # -89.998) sits on the KA40qa/KA40ra boundary, where centimetres of
+    # wander flip the subsquare (2026-12-09).  Keep the recorded grid.
+    same_grid = True
 if same_grid and not moved:
     # A valid fix agrees with the recorded position: the GPSDO is the
     # source, whatever an earlier operator entry labelled it.

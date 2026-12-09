@@ -46,6 +46,15 @@ check "pole jitter: no smd or systemctl call" '[ ! -e "$T/calls" ]'
 check "pole jitter: no backup" 'nobak'
 check "pole jitter: profile unchanged" 'grep -q "^longitude = 29.2807" "$T/sp.toml"'
 
+# 1b. South Pole on a subsquare boundary (KC4AAA-1, 2026-12-09): lon 29.4152
+#     (KA40qa) -> 29.4195 (KA40ra) is a few cm at -89.99824, but the 6-char
+#     grid flips.  Without a real move, a grid flip is noise: nothing happens.
+setup -89.99824 29.4152 -89.99824 29.4195
+run
+check "pole grid flip: no call" '[ ! -e "$T/calls" ]'
+check "pole grid flip: no backup" 'nobak'
+check "pole grid flip: grid kept" 'grep -q "^longitude = 29.4152" "$T/sp.toml"'
+
 # 2. Mid-latitude jitter, ~10 m: nothing happens.
 setup 41.40000 -75.66000 41.40009 -75.66000
 run
