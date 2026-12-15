@@ -160,10 +160,19 @@ cp -p "$SP" "$SP.bak-location-$(date +%Y%m%d-%H%M%S)"
 ls -1t "$SP".bak-location-* 2>/dev/null | tail -n +6 | while read -r old; do rm -f -- "$old"; done
 write_position
 
-# Propagate: coordination/env re-render, then the site-timing
-# reconciliation (timestd [station], metrology envs, mag-recorder), then
+# Propagate: coordination/env re-render, then each client's identity keys
+# (smd config reconcile), then the site-timing reconciliation (timestd
+# [station], metrology envs, mag-recorder), then
 # bounce the recorders so uploads carry the new location immediately.
 env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND smd config render >/dev/null 2>&1 || say "WARN: config render failed after location update"
+# Each client's own copy of the grid and position (hf-timestd, mag-recorder,
+# station-web, psk/meteor/hfdl/codar ...) follows, before site-timing reads
+# hf-timestd's [station]; reconcile restarts only the clients whose files
+# changed.  An smd older than the verb skips it.
+if env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND smd config reconcile --help >/dev/null 2>&1; then
+    env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND smd config reconcile --apply >/dev/null 2>&1 \
+        || say "WARN: some client configs still disagree with the station identity; see: smd config reconcile"
+fi
 [ -x /usr/local/sbin/sigmond-site-timing ] && /usr/local/sbin/sigmond-site-timing
 systemctl try-restart 'wspr-recorder@*' 'psk-recorder@*' 'meteor-scatter@*' 2>/dev/null
 say "location update applied and propagated: $G ($LAT, $LON)"
