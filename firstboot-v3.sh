@@ -3825,11 +3825,27 @@ say "─────────────────────────
 qm shutdown "$VMID" --timeout 120 2>/dev/null
 qm stop "$VMID" 2>/dev/null
 
+# The decoder memory-bandwidth cap for this CPU, in GB/s, or nothing: the same
+# lookup sigmond's bootstrap.sh does.  host-apply.sh caps nothing unless it is
+# told, so every stick-built 5560U ran without it: on AI6VN-1 (2026-12-16) the
+# decoders' memory traffic slowed radiod's FFT until it garbled input blocks.
+# A failed lookup must never stop the install: no number, no cap.
+decoder_cap(){
+  local model cap
+  model=$(sed -n 's/^model name[^:]*: *//p' "${CPUINFO:-/proc/cpuinfo}" 2>/dev/null | head -1)
+  [ -n "$model" ] || return 0
+  cap=$(PYTHONPATH="$SIG/lib" python3 -m sigmond.cpu_profiles decoder-mba-gbps "$model" 2>>"$LOG")
+  case "$cap" in ''|*[!0-9.]*) ;; *) printf '%s' "$cap";; esac
+}
+DECODER_MB_GBPS=$(decoder_cap)
+[ -n "$DECODER_MB_GBPS" ] && say "finalize: decoder memory traffic capped at ${DECODER_MB_GBPS} GB/s on this CPU"
+
 cp "$SIG/scripts/proxmox/cpu-pin-VMID.sh.template" /tmp/cpu-pin-VMID.sh.template
 if VMID="$VMID" USB_VID_DID="$USB_VID_DID" CPU_VENDOR="$CPU_VENDOR" \
    ISOLCPUS_RANGE="$ISOLCPUS_RANGE" VM_VCPU_COUNT="$VM_VCPU_COUNT" \
    VM_CORES="$VM_CORES" VM_THREADS="$VM_THREADS" RADIOD_CPUS="$RADIOD_CPUS" \
    WORKER_CPUS="$WORKER_CPUS" VCPU_TO_PCPU="$VCPU_TO_PCPU" \
+   DECODER_MB_GBPS="$DECODER_MB_GBPS" \
    bash "$SIG/scripts/proxmox/host-apply.sh" >>"$LOG" 2>&1; then
   mkdir -p /etc/sigmond
   { echo "# written by sigmond-appliance finalize $(date -Iseconds)"
