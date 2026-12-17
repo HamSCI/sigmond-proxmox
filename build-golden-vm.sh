@@ -292,13 +292,14 @@ fi
 # gate 9 refuses an image whose commits differ from sigmond's pins (v3.94:
 # every pin comes from the release; no station keeps a pin file).  The
 # manifest rows only show checkouts, and a checkout can sit at the pin beside
-# a binary built elsewhere.  native_built_capture says whether all five lines
+# a binary built elsewhere (onion left with ka9q-web 2.91: no libonion).
+# native_built_capture says whether all four lines
 # arrived: ok, or failed (gate 9 FAILs on failed).
 say "capturing the commits the native builds recorded"
 {
     $SSH 'for f in /var/lib/sigmond/build-manifest/*.toml; do [ -f "$f" ] && cat "$f"; done' 2>/dev/null \
         | awk -F'"' '/^\[\[upstream\]\]/{n=""} /^name *=/{n=$2}
-                     /^sha *=/{ if (n ~ /^(onion|wsjtx|ubersdr_wsprd)$/ && $2 ~ /^[0-9a-f]+$/ && length($2) == 40)
+                     /^sha *=/{ if (n ~ /^(wsjtx|ubersdr_wsprd)$/ && $2 ~ /^[0-9a-f]+$/ && length($2) == 40)
                                     print "native_built_" n ": " $2 }'
     for _d in wsjtx:wsjtx ubersdr:ubersdr_wsprd; do
         _p="$($SSH "head -1 /usr/local/libexec/sigmond/decoders/${_d%%:*}/.provenance" 2>/dev/null \
@@ -306,13 +307,13 @@ say "capturing the commits the native builds recorded"
         [ -n "$_p" ] && echo "native_provenance_${_d#*:}: $_p"
     done
 } > native-built.lines.new
-if [ "$(grep -c '^native_built_' native-built.lines.new)" -eq 3 ] \
+if [ "$(grep -c '^native_built_' native-built.lines.new)" -eq 2 ] \
    && [ "$(grep -c '^native_provenance_' native-built.lines.new)" -eq 2 ]; then
     { echo "native_built_capture: ok"; cat native-built.lines.new; } > native-built.txt.new
     say "native build records captured: $(wc -l < native-built.lines.new) line(s)"
 else
     { echo "native_built_capture: failed"; cat native-built.lines.new; } > native-built.txt.new
-    say "WARNING: native build records incomplete ($(wc -l < native-built.lines.new) of 5 lines) -- bless gate 9 will refuse this image"
+    say "WARNING: native build records incomplete ($(wc -l < native-built.lines.new) of 4 lines) -- bless gate 9 will refuse this image"
 fi
 rm -f native-built.lines.new
 

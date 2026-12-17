@@ -4400,7 +4400,8 @@ fi
 # ONE request, ASCII only, answers four questions: the bring-up unit's state,
 # the result its marker records (sigmond-firstrun-bringup writes ok, retry,
 # awaiting-sdr or gave-up; a marker from before results reads as ok), the
-# state of ka9q-web, and the last step in the log.  The unit reads `inactive`
+# state of ka9q-web (up when nginx and a ka9q-web-<rid>.socket are active, or
+# the legacy ka9q-web.service is), and the last step in the log.  The unit reads `inactive`
 # whenever it does not run, finished or not: only the marker tells those
 # apart.  The step line comes back stripped to printable ASCII, because the
 # agent's output reaches this host double-encoded.
@@ -4413,7 +4414,10 @@ _bu=$(timeout 12 qm guest exec "$VMID" --timeout 8 -- /bin/bash -c \
         'u=$(systemctl is-active sigmond-firstrun-bringup 2>/dev/null); r=none; \
          m=/var/lib/sigmond/.firstrun-bringup-done; \
          if [ -e "$m" ]; then r=$(sed -n "s/^result=//p" "$m" 2>/dev/null | head -1); r=${r:-ok}; fi; \
-         w=$(systemctl is-active ka9q-web 2>/dev/null); \
+         w=inactive; \
+         if [ "$(systemctl is-active nginx 2>/dev/null)" = active ] \
+            && systemctl list-units --plain --no-legend --state=active "ka9q-web-*.socket" 2>/dev/null | grep -q .; then w=active; \
+         elif [ "$(systemctl is-active ka9q-web 2>/dev/null)" = active ]; then w=active; fi; \
          s=$(sed "s/\x1b\[[0-9;]*m//g" /var/log/sigmond/firstrun-bringup.log 2>/dev/null \
                | LC_ALL=C grep -E "$(printf "^\342\224\200\342\224\200\342\224\200|\302\273 ")" | tail -1 \
                | LC_ALL=C tr -cd "\40-\176" | sed "s/^ *//; s/ *$//" | cut -c1-58); \

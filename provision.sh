@@ -69,6 +69,23 @@ if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq smartmontools >/de
 else
     echo "### ERROR: could not install smartmontools (archive drive health check)"
 fi
+# nginx-light: ka9q-web 2.91 has no resident server.  nginx serves each radiod's
+# page (8081 for the first) and hands the connection to a per-radiod socket
+# unit.  sigmond installs nginx when it is missing, but that needs the network;
+# the image carries it so first boot works offline.
+if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx-light >/dev/null 2>&1; then
+    # Debian enables a default site on :80 (the welcome page).  Because nginx is
+    # already present, sigmond's _ensure_nginx returns early and skips its own
+    # cleanup, so do that cleanup here and leave smd's marker.  nginx stays
+    # running; smd's writer reloads it.
+    sudo rm -f /etc/nginx/sites-enabled/default
+    sudo mkdir -p /var/lib/sigmond
+    sudo touch /var/lib/sigmond/nginx-installed-by-smd
+    echo "### nginx-light installed (ka9q-web 2.91 front end; default site removed)"
+else
+    echo "### FATAL: could not install nginx-light (ka9q-web pages need it; an image without it breaks offline first boot)"
+    exit 1
+fi
 echo "### install.sh finished (exit $?)"
 echo "### smd path: $(command -v smd || echo MISSING)"
 /usr/local/bin/smd --help >/dev/null 2>&1 && echo "### smd works" || echo "### smd NOT working"

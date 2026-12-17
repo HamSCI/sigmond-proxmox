@@ -155,11 +155,18 @@ done
 G="$T/guest"; mkdir -p "$G/bin" "$G/lib" "$G/log"
 cat > "$G/bin/systemctl" <<EOF
 #!/bin/bash
-case "\$2" in sigmond-firstrun-bringup) cat "$G/unit";; ka9q-web) cat "$G/web";; esac
+# ka9q-web 2.91: no resident unit.  The page is up when nginx is active and a
+# ka9q-web-<rid>.socket is active; the legacy ka9q-web.service still counts.
+case "\$1 \$2" in
+    "is-active sigmond-firstrun-bringup") cat "$G/unit";;
+    "is-active nginx") cat "$G/nginx";;
+    "is-active ka9q-web") cat "$G/web";;
+    "list-units "*) cat "$G/sockets";;
+esac
 EOF
 chmod 755 "$G/bin/systemctl"
 guest(){ PATH="$G/bin:$PATH" /bin/bash -c "$(printf '%s' "$req" | sed "s#/var/lib/sigmond/#$G/lib/#; s#/var/log/sigmond/#$G/log/#")"; }
-echo activating > "$G/unit"; echo inactive > "$G/web"
+echo activating > "$G/unit"; echo inactive > "$G/web"; echo inactive > "$G/nginx"; : > "$G/sockets"
 printf '2026-10-10T01:00:00+00:00 first boot\n     \033[1m\302\273 Install hf-timestd\033[0m\n     noise\n\342\224\200\342\224\200\342\224\200 Stage 4: plan \342\224\200\342\224\200\342\224\200\n     more noise\n' > "$G/log/firstrun-bringup.log"
 out=$(guest)
 has   "it reports the unit's state"                    "$out" "unit=activating"
@@ -175,6 +182,23 @@ printf '2026-09-01T00:00:00+00:00\n' > "$G/lib/.firstrun-bringup-done"
 has   "a marker with no result line reads as ok"       "$(guest)" "result=ok"
 rm -f "$G/log/firstrun-bringup.log"
 has   "a missing log leaves the step empty"            "$(guest)" "step="
+# ka9q-web 2.91 shape: nginx plus a ka9q-web-<rid>.socket, or the legacy unit.
+webof(){ guest | sed -n 's/^web=//p'; }
+echo ok > "$G/lib/.firstrun-bringup-done"; echo inactive > "$G/unit"
+echo active > "$G/nginx"; echo "ka9q-web-radiod.socket loaded active listening ka9q-web" > "$G/sockets"; echo inactive > "$G/web"
+has   "nginx + a ka9q-web socket active: web=active"   "$(guest)" "web=active"
+d=$(scene sockok inactive ok "$(webof)"); out=$(panel "$d")
+lacks "sockets + nginx active: no NOT RUNNING line"    "$out" "ka9q-web IS NOT RUNNING"
+echo inactive > "$G/nginx"; : > "$G/sockets"; echo inactive > "$G/web"
+has   "neither active: web=inactive"                   "$(guest)" "web=inactive"
+d=$(scene sockdown inactive ok "$(webof)"); out=$(panel "$d")
+has   "neither active: the NOT RUNNING line appears"   "$out" "BRING-UP FINISHED BUT ka9q-web IS NOT RUNNING"
+echo active > "$G/nginx"
+has   "nginx active but no socket: web=inactive"       "$(guest)" "web=inactive"
+echo inactive > "$G/nginx"; echo "ka9q-web-radiod.socket loaded active listening ka9q-web" > "$G/sockets"
+has   "a socket but nginx down: web=inactive"          "$(guest)" "web=inactive"
+: > "$G/sockets"; echo active > "$G/web"
+has   "legacy ka9q-web.service active: web=active"     "$(guest)" "web=active"
 
 echo "== a deaf agent gets one reset, and hears again"
 d=$(scene deaf inactive ok active); : > "$d/deaf"; agent "$d"; out=$(panel "$d"); wait
