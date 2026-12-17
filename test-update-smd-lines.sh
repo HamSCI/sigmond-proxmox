@@ -45,7 +45,7 @@ RIG="$T/as-the-rig-saw-it.out"
 {
     printf '  %s[33m\303\242\302\232\302\240%s[0m  ka9q-radio: cannot compare against upstream \303\242\302\200\302\224 fatal: HEAD does not point to a branch\n' "$E" "$E"
     printf '  %s[33m\303\242\302\232\302\240%s[0m  ft8_lib: HELD \303\242\302\200\302\224 pinned by smd align to 400e2363 \303\242\302\200\302\224 `smd update --unpin` releases it\n' "$E" "$E"
-    printf '  %s[33m\303\242\302\232\302\240%s[0m  onion: HELD \303\242\302\200\302\224 pinned by sigmond'"'"'s native build to de8ea938 (docs/native-binaries.md)\n' "$E" "$E"
+    printf '  %s[33m\303\242\302\232\302\240%s[0m  ubersdr_wsprd: HELD \303\242\302\200\302\224 pinned by sigmond'"'"'s native build to 5b1c9d2e (docs/native-binaries.md)\n' "$E" "$E"
     printf '  %s[33m\303\242\302\232\302\240%s[0m  wsjtx: HELD \303\242\302\200\302\224 pinned by sigmond'"'"'s native build to ccdfaf3c (docs/native-binaries.md)\n' "$E" "$E"
     printf '  %s[32m\303\242\302\234\302\223%s[0m  host is current \303\242\302\200\302\224 nothing to do\n' "$E" "$E"
 } > "$RIG"
@@ -54,21 +54,21 @@ RIG="$T/as-the-rig-saw-it.out"
 CLEAN="$T/as-smd-prints-it.out"
 {
     printf '  %s[33m\342\232\240%s[0m  ft8_lib: HELD \342\200\224 pinned by smd align to 400e2363\n' "$E" "$E"
-    printf '  %s[33m\342\232\240%s[0m  onion: HELD \342\200\224 pinned by sigmond'"'"'s native build to de8ea938\n' "$E" "$E"
+    printf '  %s[33m\342\232\240%s[0m  ubersdr_wsprd: HELD \342\200\224 pinned by sigmond'"'"'s native build to 5b1c9d2e\n' "$E" "$E"
     printf '  %s[33m\342\232\240%s[0m  wsjtx: HELD \342\200\224 pinned by sigmond'"'"'s native build to ccdfaf3c\n' "$E" "$E"
 } > "$CLEAN"
 
 # No colour, no sign: a plain redirect of smd's output.
 PLAIN="$T/plain.out"
-printf 'onion: HELD - pinned\n  hs-uploader: HELD - uv.lock changed\nka9q_radio.v2+x: HELD - odd name\n' > "$PLAIN"
+printf 'ubersdr_wsprd: HELD - pinned\n  hs-uploader: HELD - uv.lock changed\nka9q_radio.v2+x: HELD - odd name\n' > "$PLAIN"
 
 # Lines that name no held component.
 NONE="$T/none.out"
 {
     printf '  sigmond: pulled 3 commits\n'
     printf '  host is current, nothing to do (2 components HELD)\n'
-    printf '  onion: held back\n'
-    printf '  onion:HELD\n'
+    printf '  ubersdr_wsprd: held back\n'
+    printf '  ubersdr_wsprd:HELD\n'
 } > "$NONE"
 
 LOCALES="C"
@@ -85,9 +85,9 @@ expect() {  # expect <name> <locale> <file> <want>
 }
 
 for l in $LOCALES; do
-    expect "the rig's own bytes"            "$l" "$RIG"   "ft8_lib onion wsjtx "
-    expect "smd's lines, unmangled"         "$l" "$CLEAN" "ft8_lib onion wsjtx "
-    expect "plain lines, odd names"         "$l" "$PLAIN" "hs-uploader ka9q_radio.v2+x onion "
+    expect "the rig's own bytes"            "$l" "$RIG"   "ft8_lib ubersdr_wsprd wsjtx "
+    expect "smd's lines, unmangled"         "$l" "$CLEAN" "ft8_lib ubersdr_wsprd wsjtx "
+    expect "plain lines, odd names"         "$l" "$PLAIN" "hs-uploader ka9q_radio.v2+x ubersdr_wsprd "
     expect "lines that hold nothing"        "$l" "$NONE"  ""
 done
 expect "a missing file names nothing" C "$T/absent.out" ""
