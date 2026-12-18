@@ -1951,9 +1951,12 @@ echo "$KR" | grep -q TESTPRIV && echo "$KR" | grep -qE "(hsupload|root):sigmond"
     || { say "FATAL: site-keys restore path failed"; echo "$KR" | head -5; exit 1; }
 say "── location authority: fake GPSDO announces Scranton (FN21ej)"
 # The check skips its tick while an smd lifecycle verb holds the lifecycle
-# lock (0af16c3), so wait up to 5 min for the lock first; LOCKWAIT says how
-# many 5 s steps that took (61 = still held).
-LC=$($SSHN "qm guest exec $VMID --timeout 420 -- systemd-run --quiet --wait --pipe --collect /bin/bash -lc 'test -x /usr/local/sbin/sigmond-location-check || { echo NOT-STAGED; exit 0; }; for i in \$(seq 60); do flock -n /var/lib/sigmond/lifecycle.lock true && break; sleep 5; i=61; done; echo LOCKWAIT=\$i; mkdir -p /run/gpsdo && printf \"{\\\"health\\\": {\\\"latitude\\\": 41.4, \\\"longitude\\\": -75.66, \\\"gps_fix\\\": \\\"3D\\\", \\\"sats_used\\\": 8, \\\"fix_age_sec\\\": 1}}\" > /run/gpsdo/TEST.json; /usr/local/sbin/sigmond-location-check; grep -E \"grid_square|latitude|longitude\" /etc/sigmond/site-profile.toml | head -3'" 2>&1)
+# lock (0af16c3).  Bring-up still runs here and takes the lock step by step,
+# so a free lock at one instant does not stay free for the check that
+# follows (v3.99 ladder, 2026-12-18: LOCKWAIT=7, then "holds the lock;
+# skipping this tick").  Retry the check, as its own timer does, until the
+# grid lands or 5 min pass; LOCKWAIT counts the 5 s steps (61 = never applied).
+LC=$($SSHN "qm guest exec $VMID --timeout 600 -- systemd-run --quiet --wait --pipe --collect /bin/bash -lc 'test -x /usr/local/sbin/sigmond-location-check || { echo NOT-STAGED; exit 0; }; mkdir -p /run/gpsdo && printf \"{\\\"health\\\": {\\\"latitude\\\": 41.4, \\\"longitude\\\": -75.66, \\\"gps_fix\\\": \\\"3D\\\", \\\"sats_used\\\": 8, \\\"fix_age_sec\\\": 1}}\" > /run/gpsdo/TEST.json; for i in \$(seq 60); do if flock -n /var/lib/sigmond/lifecycle.lock true; then /usr/local/sbin/sigmond-location-check; grep -q FN21ej /etc/sigmond/site-profile.toml && break; fi; sleep 5; i=61; done; echo LOCKWAIT=\$i; grep -E \"grid_square|latitude|longitude\" /etc/sigmond/site-profile.toml | head -3'" 2>&1)
 echo "$LC" | grep -q NOT-STAGED && { say "FATAL: sigmond-location-check not staged"; exit 1; }
 say "location check lock wait: $(echo "$LC" | grep -o 'LOCKWAIT=[0-9]*' | head -1)"
 if echo "$LC" | grep -q 'FN21ej' && echo "$LC" | grep -q '41.4'; then
@@ -3295,7 +3298,18 @@ $Q3"
 
     QRES=$($SSHN "qm guest exec $VMID --timeout 30 -- /bin/bash -c 'sed -n s/^result=//p /var/lib/sigmond/.firstrun-bringup-done 2>/dev/null | head -1'" 2>/dev/null \
             | grep -o '"out-data" *: *"[a-z-]*' | grep -o '[a-z-]*$' | head -1)
-    Q4=$(qga_probe_bringup | $SSHN "bash -s $VMID" 2>&1)
+    # Bring-up writes its marker and then runs its last steps, so the unit
+    # can still be active when the marker already holds a result.  While it
+    # runs, the panel rightly says BUILDING (v3.99 ladder, 2026-12-18:
+    # UNIT activating/activating, marker awaiting-sdr).  Judge the panel only
+    # once the unit has stopped: re-probe every 10 s, for up to 5 min.
+    for _q4 in $(seq 30); do
+        Q4=$(qga_probe_bringup | $SSHN "bash -s $VMID" 2>&1)
+        case "/$(rr_tok UNIT "$Q4")/" in */active/*|*/activating/*) sleep 10 ;; *) break ;; esac
+    done
+    case "/$(rr_tok UNIT "$Q4")/" in
+        */active/*|*/activating/*) say "NOTE: bring-up unit still running after 5 min of re-probes (UNIT $(rr_tok UNIT "$Q4")); the panel is judged as it stands" ;;
+    esac
     nh_ok "$Q4" || qga_fatal "guest agent, the panel's bring-up line: the nested host gave no answer (not a verdict)" "$Q4"
     [ "$(rr_tok STARTING "$Q4")" = 0 ] \
         || qga_fatal "guest agent, the panel's bring-up line: /etc/issue still holds the starting placeholder, so the probe's refresh did not finish (a rig fault, not a verdict)" "$Q4"
