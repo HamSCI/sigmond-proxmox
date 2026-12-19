@@ -459,6 +459,18 @@ without the host's checks of the addresses people browse to:
 ssh -p 2222 sigmond@<host address> smd check
 ```
 
+**Fixes that came out after your image.**  A point release, such as v3.99.1, carries fixes
+but no new image, so a station you install today starts one step behind it.  At the host's
+login, once `sigmond-check` reads healthy:
+
+```
+sigmond-vm smd align            # what would change; changes nothing
+sigmond-vm smd align --apply    # move to the newest blessed release
+```
+
+The apply may rebuild radiod and restart it and the recorders; they come back on their own
+within a few minutes.  When nothing newer exists, `smd align` says the station is aligned.
+
 ---
 
 ## 10. Logins — and change the password

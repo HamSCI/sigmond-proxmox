@@ -357,6 +357,15 @@ sigmond-check       # the uploads line shows ok after the first delivery, within
     station builds it. While a packing job runs, <span class="mono">smd sink upload</span>
     refuses, names the job, and asks you to try again when it ends.</p>
   </div>
+  <div class="note">
+    <p><b>Fixes that came out after your image.</b> A point release, such as v3.99.1, carries
+    fixes but no new image, so a station you install today starts one step behind it. Once
+    <span class="mono">sigmond-check</span> reads healthy, at the host's login:</p>
+    <pre>sigmond-vm smd align            # what would change; changes nothing
+sigmond-vm smd align --apply    # move to the newest blessed release</pre>
+    <p>The apply may rebuild radiod and restart it and the recorders; they come back on their
+    own within a few minutes.</p>
+  </div>
 </div>
 
 <h2>5 &middot; Things that look wrong and are not</h2>
