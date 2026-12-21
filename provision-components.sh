@@ -71,10 +71,15 @@ enabled = true
 [component.hfdl-recorder]
 enabled = true
 
-[component.codar-sounder]
+# chirp-recorder took codar-sounder's place in the dasi2 core in v3.100 (sigmond a39a6bc1).
+# codar-sounder is retired ([deprecated.codar-sounder]), so a fresh image carries no checkout of
+# it; a station that still runs it moves at `smd align --apply` (chirp_migrate.cutover).  The
+# guard below caught this sixth drift at the v3.100 golden build.  chirp-recorder's
+# `config init` writes one receiver's file, so bring-up configures it, not this template.
+[component.chirp-recorder]
 enabled = true
 EOF
-echo "### topology enabled: dasi2 set (radiod ka9q-web igmp-querier gpsdo-monitor hf-timestd wspr-recorder psk-recorder mag-recorder gmag-webui meteor-scatter hamsci-physics station-web hfdl-recorder codar-sounder)"
+echo "### topology enabled: dasi2 set (radiod ka9q-web igmp-querier gpsdo-monitor hf-timestd wspr-recorder psk-recorder mag-recorder gmag-webui meteor-scatter hamsci-physics station-web hfdl-recorder chirp-recorder)"
 
 # ⛔ The topology above restates the dasi2 profile BY HAND, and it has drifted
 # from the catalog four times: meteor-scatter (2026-08-08), gmag-webui
