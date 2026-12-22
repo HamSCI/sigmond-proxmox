@@ -1371,11 +1371,31 @@ if [ "$ALIGN_MODE" = 1 ]; then
 # behind, so "level" means: each installed component at the candidate's
 # commit.  A candidate row the guest has no checkout of is a component align
 # does not install unasked (default: those enabled in topology); it is named,
-# never failed.  A checkout the candidate does not list fails.
-ROWS_BAD=""; ROWS_ABSENT=""; ROWS_OK=0
+# never failed.  A checkout the candidate does not list fails, with one
+# exception: a component the candidate's catalog retires with
+# purge_on_remove = false keeps its checkout by design (v3.100 keeps
+# codar-sounder's: `smd admin chirp convert` reads /etc/codar-sounder), so it
+# is named, never failed.
+DEPKEEP_SNIP="$(cat <<'SNIP'
+python3 - <<'PY'
+import tomllib
+d = tomllib.load(open('/opt/git/sigmond/sigmond/etc/catalog.toml', 'rb')).get('deprecated', {})
+print('DEPKEEP:' + ' '.join(k for k, v in d.items() if v.get('purge_on_remove', True) is False))
+PY
+SNIP
+)"
+gx_ok 120 e5-deprecated-kept "$DEPKEEP_SNIP" "post-update: read the candidate catalog's kept deprecations"
+[ "$GX_RC" -eq 0 ] || fatal "$GX_OUT" "reading [deprecated.*] from the candidate catalog failed (rc=$GX_RC)"
+grep -q '^DEPKEEP:' "$GX_OUT" || fatal "$GX_OUT" "no DEPKEEP: line from the candidate catalog read"
+DEPKEEP=" $(sed -n 's/^DEPKEEP://p' "$GX_OUT" | tail -1) "
+ROWS_BAD=""; ROWS_ABSENT=""; ROWS_KEPT=""; ROWS_OK=0
 while read -r n sl; do
     sc="$(sha_of "$WORK/candidate.rows" "$n")"
-    if [ -z "$sc" ]; then ROWS_BAD="$ROWS_BAD$n($sl, not in the candidate) "
+    if [ -z "$sc" ]; then
+        case "$DEPKEEP" in
+            *" $n "*) ROWS_KEPT="$ROWS_KEPT$n($sl) " ;;
+            *) ROWS_BAD="$ROWS_BAD$n($sl, not in the candidate) " ;;
+        esac
     elif sha_equal "$sl" "$sc"; then ROWS_OK=$((ROWS_OK + 1))
     else ROWS_BAD="$ROWS_BAD$n($sl, candidate $sc) "; fi
 done < "$WORK/live-post.rows"
@@ -1384,7 +1404,7 @@ while read -r n sc; do
 done < "$WORK/candidate.rows"
 [ -z "$ROWS_BAD" ] || fatal "$WORK/e5-version-post.out" "after smd align --apply these components do not stand at the candidate's commit: $ROWS_BAD"
 [ "$ROWS_OK" -ge "$MIN_ROWS" ] || fatal "$WORK/e5-version-post.out" "only $ROWS_OK component(s) matched the candidate (floor $MIN_ROWS): the check measured almost nothing"
-say "every installed component stands at the candidate's commit ✓ ($ROWS_OK matched${ROWS_ABSENT:+; in the candidate, not on this station: $ROWS_ABSENT})"
+say "every installed component stands at the candidate's commit ✓ ($ROWS_OK matched${ROWS_ABSENT:+; in the candidate, not on this station: $ROWS_ABSENT}${ROWS_KEPT:+; retired, checkout kept by design: $ROWS_KEPT})"
 else
 # Every OTHER component tracks its own upstream, not this rig's --target,
 # so "level" for them means "nothing left to pull".  Asking git directly
