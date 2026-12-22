@@ -38,7 +38,7 @@
 #             psk-pskreporter; `hs-uploader status` marks sqlite:psk.spots
 #             superseded.  From v3.77 it also reads migration 3 off the step's
 #             lines (applied 3, attempts.pipeline, last_send, the features
-#             line) and PRAGMA user_version 3 before the daemon starts.
+#             line) and PRAGMA user_version 3 or more before the daemon starts.
 #             From step 2b part 2: the carry-over runs before the render,
 #             the marker stands, site.toml matches [uploads], and the
 #             heartbeat lives in pipelines.d/sigmond.toml.
@@ -2622,7 +2622,10 @@ fi
 [ "$EB_VER" -ge 1 ] || fatal "$GX_OUT" "watermarks.db reads version $EB_VER with nothing pending: the updated hs-uploader knows no migration at all"
 [ -n "$EB_UV" ] || fatal "$GX_OUT" "E-bis: PRAGMA user_version could not be read (no answer; not a verdict)"
 [ "$EB_UV" = "$EB_VER" ] || fatal "$GX_OUT" "migrate --check reports version $EB_VER, but the file's PRAGMA user_version reads $EB_UV"
-[ "$EB_UV" = 3 ] || fatal "$GX_OUT" "PRAGMA user_version reads $EB_UV after the manifest step, want 3: migration 3 did not run before the daemon started (step 2b part 1)"
+# At least 3, not exactly 3: hs-uploader has since added migrations 4 and 5
+# (SCHEMA_VERSION 5 at v3.100).  The checks above already tie the file's
+# version to the one the updated hs-uploader names, with nothing pending.
+[ "$EB_UV" -ge 3 ] || fatal "$GX_OUT" "PRAGMA user_version reads $EB_UV after the manifest step, want 3 or more: migration 3 did not run before the daemon started (step 2b part 1)"
 if [ "$EB_CHECK3" = 1 ]; then
     EB_MSG="$(mig3_verdict "$WORK/eb1-mig3.facts" "$EB_PRE_VER" "$EB_LASTSEND")"
     [ -z "$EB_MSG" ] || fatal "$WORK/eb1-manifest.out" "$EB_MSG"
@@ -3370,8 +3373,8 @@ GB_UV="$(gx_tok "$GX_OUT" USERVER)"
 [ -n "$GB_UV" ] || fatal "$GX_OUT" "G-bis: PRAGMA user_version could not be read (no answer; not a verdict)"
 [ "$GB_UV" = "$EB_VER" ] \
     || fatal "$GX_OUT" "watermarks.db reads version $GB_UV under the restored daemon, but E-bis left it at $EB_VER: the rollback changed the store's version"
-[ "$GB_UV" = 3 ] \
-    || fatal "$GX_OUT" "watermarks.db reads version $GB_UV under the restored daemon, want 3: the rollback must leave the version-3 store as it stands (spec 10)"
+[ "$GB_UV" -ge 3 ] \
+    || fatal "$GX_OUT" "watermarks.db reads version $GB_UV under the restored daemon, want 3 or more: the rollback must leave the migrated store as it stands (spec 10)"
 say "watermarks.db still at version $GB_UV under the restored daemon ✓"
 # The restored hs-uploader's migrate meets a newer store and leaves it: no
 # pending migration, so nothing would bounce the daemon.  A restored release
@@ -3495,7 +3498,7 @@ GT_MRC="$(gx_tok "$GX_OUT" MIGRC)"; GT_PEND="$(gx_tok "$GX_OUT" MIGPEND)"
 [ "$GT_MRC" = 0 ] && [ "$GT_PEND" = 0 ] || fatal "$GX_OUT" "migrate --check exits ${GT_MRC:-?} with ${GT_PEND:-?} pending after the second update: the store should need nothing"
 say "migrate --check: nothing to write after the second update ✓"
 GT_UV="$(gx_tok "$GX_OUT" USERVER)"
-[ "$GT_UV" = 3 ] || fatal "$GX_OUT" "PRAGMA user_version reads ${GT_UV:-?} after the second update, want 3"
+[ "${GT_UV:-0}" -ge 3 ] || fatal "$GX_OUT" "PRAGMA user_version reads ${GT_UV:-?} after the second update, want 3 or more"
 # The second manifest step found a version-3 store: migrate printed no
 # migration.  The features line comes back when the second update moved
 # sigmond forward.  Step 0 re-attached the checkouts the restore detached, so
