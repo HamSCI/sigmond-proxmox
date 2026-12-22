@@ -693,6 +693,30 @@ cand_new_drift_pass(){
         printf '%s ' "$n"
     done
 }
+# cand_moved_drift_pass <pairs-new> <doctor-output>: drop each FATAL drift pair
+# whose doctor detail reads "live L != manifest M" with L the candidate's own
+# row for that component and M the base image's row, and print the names it
+# dropped.  align to a candidate never rewrites the blessed manifest, and
+# doctor forgives a move only when L descends from M; a release that switches
+# a component to another line of history (v3.100: ubersdr_wsprd from Rob's
+# fork 668cfd2 to madpsy main 3bfa5e8) shows this drift until it is blessed.
+# Used after the update only: after a rollback the same line means the
+# restore failed.
+cand_moved_drift_pass(){
+    local n sc sm det l m
+    while read -r n sc; do
+        grep -q "^FATAL|$n drift\$" "$1" || continue
+        sm="$(sha_of "$WORK/manifest.rows" "$n")"
+        [ -n "$sm" ] || continue
+        det="$(awk -v c="$n:" '$1 == c {f=1; next} f && /^[^ ]/ {exit} f' "$2" \
+            | sed -nE 's/^ *drift: live ([0-9a-f]+) != manifest ([0-9a-f]+) *$/\1 \2/p' | head -1)"
+        [ -n "$det" ] || continue
+        l="${det% *}"; m="${det#* }"
+        sha_equal "$l" "$sc" && sha_equal "$m" "$sm" || continue
+        sed -i "/^FATAL|$n drift\$/d" "$1"
+        printf '%s(%s) ' "$n" "$l"
+    done < "$WORK/candidate.rows"
+}
 # adopt_refused_names <adopt-output>: the component of each "installed live
 # ... but not in the manifest" refusal, sorted, one per word.
 adopt_refused_names(){
@@ -1491,6 +1515,8 @@ pair_verdict "$WORK/pairs-pre.txt" "$WORK/pairs-post.txt" > "$WORK/pairs-new.txt
 if [ "$ALIGN_MODE" = 1 ]; then
     CAND_DRIFT="$(cand_new_drift_pass "$WORK/pairs-new.txt" "$WORK/doctor-post.txt")"
     [ -z "$CAND_DRIFT" ] || say "new in the candidate, not in $IMGBASE's manifest: doctor's drift on $CAND_DRIFT is expected until the release is blessed"
+    CAND_MOVED="$(cand_moved_drift_pass "$WORK/pairs-new.txt" "$WORK/doctor-post.txt")"
+    [ -z "$CAND_MOVED" ] || say "at the candidate's own commit, off $IMGBASE's line of history: doctor's drift on $CAND_MOVED is expected until the release is blessed"
 fi
 sed -n 's/^WARN|\([^ ]*\) \(.*\)$/WARN: the update left a new \2 finding on \1 (ownership ruling, mjh 2026-10-24: smd doctor --fix repairs it; not a failure)/p' "$WORK/pairs-new.txt" \
     | while IFS= read -r l; do say "$l"; done
