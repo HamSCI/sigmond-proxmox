@@ -723,17 +723,36 @@ adopt_refused_names(){
     LC_ALL=C sed -nE 's/^(.*[^A-Za-z0-9_.-])?([A-Za-z0-9_.-]+): installed live \(.*\) but not in the manifest.*$/\2/p' "$1" \
         | LC_ALL=C sort -u | tr '\n' ' '
 }
-# adopt_only_cand_new <adopt-output>: true when adopt refused, and every
-# refusal is a cand_new component's "installed live but not in the manifest".
+# adopt_moved_names <adopt-output>: the component of each "SHA mismatch ...
+# manifest M != live L" refusal whose L is the candidate's own row for it and
+# whose M is the base image's row, sorted, one per word.  The adopt twin of
+# cand_moved_drift_pass: a release that moves a component to another line of
+# history (v3.100: ubersdr_wsprd 668cfd2 -> madpsy 3bfa5e8) has no ancestry
+# for --allow-superset to prove, so adopt refuses it until it is blessed.
+adopt_moved_names(){
+    local n m l sc sm
+    LC_ALL=C sed -nE 's/^(.*[^A-Za-z0-9_.-])?([A-Za-z0-9_.-]+): SHA mismatch .*manifest ([0-9a-f]+) != live ([0-9a-f]+).*$/\2 \3 \4/p' "$1" \
+        | while read -r n m l; do
+            sc="$(sha_of "$WORK/candidate.rows" "$n")"
+            sm="$(sha_of "$WORK/manifest.rows" "$n")"
+            [ -n "$sc" ] && [ -n "$sm" ] || continue
+            sha_equal "$l" "$sc" && sha_equal "$m" "$sm" || continue
+            printf '%s\n' "$n"
+        done | LC_ALL=C sort -u | tr '\n' ' '
+}
+# adopt_only_cand_new <adopt-output>: true when adopt refused, every
+# "installed live but not in the manifest" refusal is a cand_new component,
+# and every other refusal is a move to the candidate's row (adopt_moved_names).
 adopt_only_cand_new(){
-    local refused want all
+    local refused want moved all
     refused="$(adopt_refused_names "$1")"
     want="$(cand_new | tr ' ' '\n' | LC_ALL=C sort -u | tr '\n' ' ')"
     [ -n "$want" ] && [ "$refused" = "$want" ] || return 1
+    moved="$(adopt_moved_names "$1")"
     # No other refusal: adopt marks each refusal line red (a match green),
     # so the red lines must be exactly ours.
     all="$(LC_ALL=C grep -c $'\e\[31m' "$1")"
-    [ "$all" = "$(printf '%s' "$refused" | wc -w)" ]
+    [ "$all" = "$(printf '%s %s' "$refused" "$moved" | wc -w)" ]
 }
 # <<< doctor_pairs
 # assert_kinds_parsed <label> <doctor-rc> <kinds-file> <doctor-output>: a
@@ -3001,6 +3020,8 @@ if [ "$GX_RC" -ne 0 ] && [ "$ALIGN_MODE" = 1 ] && adopt_only_cand_new "$WORK/f2-
     # superset.  A refused adopt writes nothing, so the base manifest stays.
     F_CAND_ONLY=1
     say "adopt refused only the components the candidate adds ($(cand_new)), as it must: the base manifest predates them; every other component matches or is a verified superset ✓"
+    F_MOVED="$(adopt_moved_names "$WORK/f2-adopt.out")"
+    [ -z "$F_MOVED" ] || say "adopt also refused components the candidate moves to another line of history ($F_MOVED), at the candidate's own commit: no ancestry to prove until the release is blessed ✓"
 elif [ "$GX_RC" -ne 0 ]; then
     # plan_adopt refuses on ANY live component absent from the manifest
     # ("installed live (<sha>) but not in the manifest" — manifest_adopt.py
