@@ -4541,11 +4541,21 @@ case "${VMIP:-}" in
     ;;
 esac
 
-PWLINE="the password you set at install"
+PWLINE="the station password, shown at install"
 _h=$(awk -F: '$1=="root"{print $2}' /etc/shadow 2>/dev/null)
+# A new station's own password stays on the panel until the installer runs
+# sigmond-password-recorded (which removes the file), and only while root
+# still uses it.  An older station still on the shared image password gets
+# the warning it always got.
+_spw=$(head -1 /root/sigmond-station-password 2>/dev/null)
+_pwmatch(){ [ "$(perl -e 'print crypt($ARGV[1], $ARGV[0])' "$_h" "$1" 2>/dev/null)" = "$_h" ]; }
 case "$_h" in
-  \$*) [ "$(perl -e 'print crypt($ARGV[1], $ARGV[0])' "$_h" hamsci-sigmond 2>/dev/null)" = "$_h" ] \
-          && PWLINE="$(_hl pw hamsci-sigmond)   <-- image default, CHANGE IT" ;;
+  \$*) if [ -n "$_spw" ] && _pwmatch "$_spw"; then
+           PWLINE="$(_hl pw "$_spw")   <-- WRITE IT DOWN, then run
+                              sigmond-password-recorded"
+       elif _pwmatch hamsci-sigmond; then
+           PWLINE="$(_hl pw hamsci-sigmond)   <-- image default, CHANGE IT"
+       fi ;;
 esac
 
 # >>> rac_block (test-panel-remote.sh loads exactly this block)
@@ -5208,9 +5218,53 @@ HOSTIP=$(cur_ip vmbr0)
     | awk '{print $4}' | cut -d/ -f1 | head -1)
 [ -n "$HOSTIP" ] || HOSTIP=$(hostname -I 2>/dev/null | tr ' ' '\n' \
     | grep -vE '^(10\.99\.0\.|127\.|192\.0\.0\.|fe80:)' | head -1)
+# ── a password of this station's own, never the image's ───────────────────
+# Every station used to keep the image's root password, which sat in a public
+# repository, and the wizard copies it to the VM's accounts too: anyone on a
+# station's LAN who read the repo could log in as root (fleet survey, mjh
+# 2026-12-23).  The install password now comes fresh with each USB image and
+# lives only until this point.  Here the station gets its own: 20 symbols from
+# 31 (no 0/o, 1/l/i lookalikes), about 99 bits, in groups of four for reading
+# aloud.  `tr -dc` keeps only alphabet bytes, so each symbol is uniform.
+# The panel shows it until the installer runs sigmond-password-recorded; the
+# file stays root-only so HamSCI can collect it for its vault over a key login.
+# Once only: a later run of this script must not change a password people use.
+_SPW=""
+_SPW_FILE=/root/sigmond-station-password
+if [ ! -e /etc/sigmond-appliance/station-password-set ]; then
+    _SPW=$(LC_ALL=C tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' </dev/urandom 2>/dev/null \
+           | head -c 20 | sed -E 's/(....)/\1-/g; s/-$//')
+    if [ "${#_SPW}" -eq 24 ] && printf 'root:%s\n' "$_SPW" | chpasswd; then
+        ( umask 077; printf '%s\n' "$_SPW" > "$_SPW_FILE" )
+        date -u '+%Y-%m-%dT%H:%M:%SZ' > /etc/sigmond-appliance/station-password-set
+    else
+        say "WARN: could not set a station password; root keeps the install password"
+        _SPW=""
+    fi
+fi
+cat > /usr/local/sbin/sigmond-password-recorded <<'SPREOF'
+#!/bin/bash
+# The installer has written down this station's password: stop showing it on
+# the console panel.  The password itself does not change.
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+rm -f /root/sigmond-station-password
+systemctl start --no-block sigmond-issue.service 2>/dev/null || true
+echo "The console panel no longer shows the station password."
+SPREOF
+chmod 755 /usr/local/sbin/sigmond-password-recorded
+
 say "─────────────────────────────────────────────────────────"
 say " Sigmond appliance $VERSION: Proxmox is installed and running."
-say "   console/SSH login: root / hamsci-sigmond  (CHANGE IT: 'passwd')"
+if [ -n "$_SPW" ]; then
+    # To the console only: say() also writes the log and stdout (the journal),
+    # and the password must not land in either.
+    say "   console/SSH login: root / (password on the console screen, not in this log)"
+    printf '   PASSWORD: %s\n' "$_SPW" >/dev/console 2>/dev/null || true
+    say "   This station's own password.  WRITE IT DOWN NOW; the virtual machine"
+    say "   gets the same one.  Then run: sigmond-password-recorded"
+else
+    say "   console/SSH login: root / the station password shown at first install"
+fi
 say "   ssh root@${HOSTIP:-<host-ip>}    web GUI: https://$(ipurl "${HOSTIP:-<host-ip>}"):8006"
 say " NEXT STEP: PLUG THE SIGMOND INSTALL USB STICK BACK IN."
 say "   (the same stick you installed from and then removed)"

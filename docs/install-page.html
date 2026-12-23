@@ -416,11 +416,12 @@ password in yellow.</p>
 </div>
 
 <div class="note key">
-  <p><b>One password for the whole station.</b> It starts as
-  <span class="mono">hamsci-sigmond</span>. The wizard copies the host's root password to
-  the recorder's accounts, so the recorder accepts the same one. <b>Change it</b>: run
-  <span class="mono">passwd</span> on the host and on the recorder. Root login over SSH on
-  the recorder stays off.</p>
+  <p><b>One password for the whole station, and no other station shares it.</b> The
+  host makes it on first boot and shows it on the console screen. <b>Write it down</b>,
+  then run <span class="mono">sigmond-password-recorded</span> on the host so the screen
+  stops showing it. The wizard copies the host's root password to the recorder's
+  accounts, so the recorder accepts the same one. Root login over SSH on the recorder
+  stays off.</p>
 </div>
 
 <h3>Turning remote access off and on</h3>

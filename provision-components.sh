@@ -199,7 +199,12 @@ echo "### COMPONENTS DONE (rc=$RC) $(date -u)"
 
 echo "### operator account: hamsci (fleet convention, NOPASSWD sudo, rob's key)"
 sudo useradd -m -s /bin/bash hamsci 2>/dev/null || true
-echo 'hamsci:hamsci-sigmond' | sudo chpasswd   # ONE password everywhere (rob 2026-07-30)
+# No password in the template.  It used to set the shared image password here
+# ("ONE password everywhere", rob 2026-07-30); the wizard already overwrites
+# hamsci's hash with the host root's (sigmond-wizard.sh, the hash copy), so a
+# station still has one password, now its own.  Locked until then: if the
+# hash copy ever fails, the account has no password rather than a public one.
+sudo passwd -l hamsci >/dev/null
 echo 'hamsci ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/hamsci >/dev/null
 sudo chmod 440 /etc/sudoers.d/hamsci
 # top(1): show P (last-used CPU) beside %CPU.  Stock top omits it, and on

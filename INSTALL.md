@@ -475,10 +475,13 @@ within a few minutes.  When nothing newer exists, `smd align` says the station i
 
 ## 10. Logins — and change the password
 
-**One password unlocks the whole station.** It starts as **`hamsci-sigmond`**.
-The wizard copies the host's root password to the decoder VM's `sigmond`,
-`hamsci` and `root` accounts, so they all take the same one. Root login over
-SSH stays off on the VM.
+**One password unlocks the whole station, and no other station shares it.**
+The host makes it on its first boot and shows it on the console screen, both
+when first boot finishes and on the panel after that. Write it down, then run
+`sigmond-password-recorded` on the host; the panel then stops showing it. The
+wizard copies the host's root password to the decoder VM's `sigmond`, `hamsci`
+and `root` accounts, so they all take the same one. Root login over SSH stays
+off on the VM.
 
 | Where | How |
 |---|---|
