@@ -224,6 +224,10 @@ IT DOWN, then run  sigmond-password-recorded  on the host so the screen
 stops showing it.  The wizard copies the host's root password to the VM's
 sigmond, hamsci and root accounts (root login over ssh stays off on the VM).
 
+LOG IN WITH A KEY: at the station's screen, log in as root and choose "Let
+someone log in with a key".  Type a GitHub user name, or plug in a USB stick
+holding a .pub file.  That person then logs in to the VM with no password.
+
 PSWS: log in to the VM; its banner shows this machine's public upload key.
 Paste it into the PSWS portal for your station, then run:  smd psws verify
 ONE KEY SERVES THE WHOLE MACHINE: if it uploads for more than one station,

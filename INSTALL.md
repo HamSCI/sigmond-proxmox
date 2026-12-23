@@ -483,6 +483,13 @@ wizard copies the host's root password to the decoder VM's `sigmond`, `hamsci`
 and `root` accounts, so they all take the same one. Root login over SSH stays
 off on the VM.
 
+**Log in with a key instead.** At the station's screen, log in as `root` and
+choose *Let someone log in with a key* from the menu. Type the GitHub user name
+of the person who will log in, or plug in a USB stick that holds their `.pub`
+file. The station shows the keys and asks before it adds them. That person then
+logs in to the decoder VM with no password. The same menu lists and removes
+keys. These keys open the decoder VM only, never the Proxmox host.
+
 | Where | How |
 |---|---|
 | Proxmox host (the machine itself) | `ssh root@<host address>` or browse `https://<host address>:8006` |
