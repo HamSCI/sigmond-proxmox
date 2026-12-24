@@ -486,7 +486,8 @@ station and the password already sits in a vault.)
 
 Keep it in a password manager, or in a sealed envelope with your site's IT
 office. Never tape it to the station: whoever has it controls the station.
-HamSCI holds a recovery copy for funded stations.
+If HamSCI set up your station, it holds a recovery copy; if not, yours is the
+only one.
 
 **A forgotten password.** On a funded station, ask Rob or Michael. One of them
 runs `station-pw reset` from the HamSCI side; the station makes the change and
@@ -496,8 +497,9 @@ still logged in to the host as root can run `sigmond-password-reset` there to
 the same effect.
 
 A community station with no HamSCI tunnel recovers at the machine. At the GRUB
-menu press `e`, add `init=/bin/bash` to the end of the `linux` line, and press
-Ctrl-X. At the prompt run `mount -o remount,rw /`, then `passwd`, then
+menu press `e`, add `init=/bin/bash module_blacklist=vfio_pci` to the end of
+the `linux` line, and press Ctrl-X. (The second word keeps the USB keyboard
+working: normally the host hands its USB controllers to the VM.) At the prompt run `mount -o remount,rw /`, then `passwd`, then
 `sync` and `reboot -f`. Once the host and its VM run again, log in as root and
 run `sigmond-password-reset --sync-vm` so the VM accounts take the new
 password.

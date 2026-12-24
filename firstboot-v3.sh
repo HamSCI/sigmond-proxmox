@@ -5257,7 +5257,7 @@ F="${SIGMOND_STATION_PW_FILE:-/root/sigmond-station-password}"
 TTY="${SIGMOND_PW_TTY:-/dev/tty}"
 ADVICE="Keep it in a password manager, or in a sealed envelope with your site's IT office.
 Never tape it to the station.  Whoever has it controls the station.
-HamSCI holds a recovery copy for funded stations."
+If HamSCI set up your station, it holds a recovery copy; if not, yours is the only one."
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
 if [ ! -s "$F" ]; then
     echo "Nothing to record: the panel shows no station password."
@@ -5276,6 +5276,8 @@ if ! { exec 3<"$TTY"; } 2>/dev/null; then
     exit 2
 fi
 want=$(head -n 1 "$F")
+trap 'stty echo <&3 2>/dev/null' EXIT
+trap 'exit 130' INT TERM
 for try in 1 2 3; do
     printf 'Type the station password from your written copy: ' >&2
     stty -echo <&3 2>/dev/null
