@@ -5244,12 +5244,49 @@ if [ ! -e /etc/sigmond-appliance/station-password-set ]; then
 fi
 cat > /usr/local/sbin/sigmond-password-recorded <<'SPREOF'
 #!/bin/bash
-# The installer has written down this station's password: stop showing it on
-# the console panel.  The password itself does not change.
-[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
-rm -f /root/sigmond-station-password
-systemctl start --no-block sigmond-issue.service 2>/dev/null || true
-echo "The console panel no longer shows the station password."
+# sigmond-password-recorded - stop showing the station password on the panel,
+# once the person at the console proves they wrote it down by typing it back.
+#
+#   sigmond-password-recorded            ask for the password (three tries)
+#   sigmond-password-recorded --vaulted  HamSCI has it in the vault; no typing
+#
+# The password itself does not change.  The same text stands in sigmond's
+# wizard (which pm-align carries) and in sigmond-proxmox firstboot; a sigmond
+# test holds the two equal.  Test knobs: SIGMOND_STATION_PW_FILE, SIGMOND_PW_TTY.
+F="${SIGMOND_STATION_PW_FILE:-/root/sigmond-station-password}"
+TTY="${SIGMOND_PW_TTY:-/dev/tty}"
+ADVICE="Keep it in a password manager, or in a sealed envelope with your site's IT office.
+Never tape it to the station.  Whoever has it controls the station.
+HamSCI holds a recovery copy for funded stations."
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
+if [ ! -s "$F" ]; then
+    echo "Nothing to record: the panel shows no station password."
+    exit 0
+fi
+done_() {
+    rm -f "$F"
+    systemctl start --no-block sigmond-issue.service 2>/dev/null || true
+    echo "Recorded.  The console panel no longer shows the station password."
+    echo "$ADVICE"
+    exit 0
+}
+[ "${1:-}" = --vaulted ] && done_
+if ! { exec 3<"$TTY"; } 2>/dev/null; then
+    echo "No terminal to type on.  At the console, run it again; HamSCI, after vaulting, adds --vaulted."
+    exit 2
+fi
+want=$(head -n 1 "$F")
+for try in 1 2 3; do
+    printf 'Type the station password from your written copy: ' >&2
+    stty -echo <&3 2>/dev/null
+    IFS= read -r got <&3 || got=""
+    stty echo <&3 2>/dev/null
+    echo >&2
+    [ "$got" = "$want" ] && done_
+    [ "$try" -lt 3 ] && echo "That does not match.  Check your copy and try again." >&2
+done
+echo "Three tries did not match.  The panel keeps showing the password; copy it again, then rerun this."
+exit 1
 SPREOF
 chmod 755 /usr/local/sbin/sigmond-password-recorded
 
@@ -5261,7 +5298,9 @@ if [ -n "$_SPW" ]; then
     say "   console/SSH login: root / (password on the console screen, not in this log)"
     printf '   PASSWORD: %s\n' "$_SPW" >/dev/console 2>/dev/null || true
     say "   This station's own password.  WRITE IT DOWN NOW; the virtual machine"
-    say "   gets the same one.  Then run: sigmond-password-recorded"
+    say "   gets the same one.  Then run: sigmond-password-recorded (it asks you to type it back)."
+    say "   Keep it in a password manager, or in a sealed envelope with your site's IT office."
+    say "   Never tape it to the station.  Whoever has it controls the station."
 else
     say "   console/SSH login: root / the station password shown at first install"
 fi
