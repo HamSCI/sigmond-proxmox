@@ -478,8 +478,31 @@ within a few minutes.  When nothing newer exists, `smd align` says the station i
 **One password unlocks the whole station, and no other station shares it.**
 The host makes it on its first boot and shows it on the console screen, both
 when first boot finishes and on the panel after that. Write it down, then run
-`sigmond-password-recorded` on the host; the panel then stops showing it. The
-wizard copies the host's root password to the decoder VM's `sigmond`, `hamsci`
+`sigmond-password-recorded` on the host. The command asks you to type the
+password back, up to three tries, so a slip of the pen shows up now and not on
+the day you need it. Once you type it right, the panel stops showing it. (Run
+`sigmond-password-recorded --vaulted` instead when no keyboard reaches the
+station and the password already sits in a vault.)
+
+Keep it in a password manager, or in a sealed envelope with your site's IT
+office. Never tape it to the station: whoever has it controls the station.
+HamSCI holds a recovery copy for funded stations.
+
+**A forgotten password.** On a funded station, ask Rob or Michael. One of them
+runs `station-pw reset` from the HamSCI side; the station makes the change and
+shows the new password on its own console screen, never in an email or a chat.
+Someone at the station reads it there and types it back, as at install. Anyone
+still logged in to the host as root can run `sigmond-password-reset` there to
+the same effect.
+
+A community station with no HamSCI tunnel recovers at the machine. At the GRUB
+menu press `e`, add `init=/bin/bash` to the end of the `linux` line, and press
+Ctrl-X. At the prompt run `mount -o remount,rw /`, then `passwd`, then
+`sync` and `reboot -f`. Once the host and its VM run again, log in as root and
+run `sigmond-password-reset --sync-vm` so the VM accounts take the new
+password.
+
+The wizard copies the host's root password to the decoder VM's `sigmond`, `hamsci`
 and `root` accounts, so they all take the same one. Root login over SSH stays
 off on the VM.
 

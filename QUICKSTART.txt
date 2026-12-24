@@ -220,8 +220,11 @@ The console panel lists every address and login with your real values.
 
 ONE PASSWORD for the whole station, and it belongs to this station alone.
 The host makes it on first boot and shows it on the console screen.  WRITE
-IT DOWN, then run  sigmond-password-recorded  on the host so the screen
-stops showing it.  The wizard copies the host's root password to the VM's
+IT DOWN, then run  sigmond-password-recorded  on the host.  It asks you to
+type the password back; once you get it right, the screen stops showing it.
+Keep it in a password manager or a sealed envelope with your IT office, never
+taped to the station.  Forgot it?  INSTALL.md section 10 says how to get a
+new one.  The wizard copies the host's root password to the VM's
 sigmond, hamsci and root accounts (root login over ssh stays off on the VM).
 
 LOG IN WITH A KEY: at the station's screen, log in as root and choose "Let
