@@ -304,7 +304,7 @@ say "sigmond repo payload (host tuning scripts ride on the stick)"
 # The host's sigmond is the release's sigmond: the golden VM's commit (C4),
 # never main's head.  rh_seat fetches it into the shallow clone and checks
 # it out detached; a pull would carry whatever main reads at build time.
-rh_seat "$SIGMOND_REF_DIR" git@github.com:HamSCI/sigmond "$SIGMOND_COMMIT" \
+rh_seat "$SIGMOND_REF_DIR" https://github.com/HamSCI/sigmond "$SIGMOND_COMMIT" \
     || die "cannot seat the sigmond payload at $SIGMOND_COMMIT"
 SIGREV=$(git -C "$SIGMOND_REF_DIR" rev-parse --short HEAD)
 [ "$(git -C "$SIGMOND_REF_DIR" rev-parse HEAD)" = "$SIGMOND_COMMIT" ] \
