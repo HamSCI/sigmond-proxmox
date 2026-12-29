@@ -2,7 +2,7 @@
 
 > **Audience:** operator
 > **Status:** current
-> **Verified against:** sigmond v3.103 (blessed FILL-DATE): stations that show pages and record FT8 spots gain a contesting dashboard, a radiod restart no longer upsets the station's clock, and hf-timestd reads WWVB more surely; checked on the rig and on two canary stations.  What each release changed, and how it was proven: [CHANGELOG.md](https://github.com/HamSCI/sigmond/blob/main/CHANGELOG.md).
+> **Verified against:** sigmond v3.103 (blessed 2026-12-29): stations that show pages and record FT8 spots gain a contesting dashboard, a radiod restart no longer upsets the station's clock, and hf-timestd reads WWVB more surely; checked on the rig and on two canary stations.  What each release changed, and how it was proven: [CHANGELOG.md](https://github.com/HamSCI/sigmond/blob/main/CHANGELOG.md).
 > **Canonical for:** burning, booting and first-boot wizard of the appliance image
 
 Day-2 operation, troubleshooting beyond §11, remote access and what-not-to-touch live in the [Operator guide](https://github.com/HamSCI/sigmond/blob/main/docs/operator/README.md).
