@@ -1804,6 +1804,18 @@ else
     say "FATAL: VM hamsci hash does not match PM root (wizard hash-copy mangled: pm=${RHASH:0:12}... vm=${VHASH:0:12}...)"; exit 1
 fi
 
+# The image build's own login must not reach a station (close-build-account.sh).
+# The update rig's base image is an older release and still has it.
+if [ "${SINK_BASE_IMAGE:-0}" != 1 ]; then
+    BA_OUT=$($SSHN "qm guest exec $VMID --timeout 30 -- bash -c 'getent passwd build >/dev/null && echo BA-ACCOUNT; test -e /home/build && echo BA-HOME; grep -rqs ^build /etc/sudoers.d && echo BA-SUDO; grep -rqs appliance-test-key /root/.ssh /home/*/.ssh /etc/ssh && echo BA-KEY; echo BA-LOOKED'" 2>&1)
+    case "$BA_OUT" in
+        *BA-ACCOUNT*|*BA-HOME*|*BA-SUDO*|*BA-KEY*)
+            say "FATAL: the image build's login is still on the station: $(echo "$BA_OUT" | grep -oE 'BA-[A-Z]+' | tr '\n' ' ')"; exit 1 ;;
+        *BA-LOOKED*) say "the image build's login is gone from the decoder VM ✓" ;;
+        *) say "FATAL: could not look for the image build's login: $BA_OUT"; exit 1 ;;
+    esac
+fi
+
 say "verifying identity inside decoder VM (post-reboot)"
 $SSHN "qm guest exec $VMID --timeout 60 -- bash -lc 'grep -E \"reporter_id|callsign|grid\" /etc/sigmond/site-profile.toml; grep REPORTER /etc/sigmond/coordination.env; hostname'" 2>&1 | tail -8
 say "verifying two-phase PSWS enrollment in decoder VM"
