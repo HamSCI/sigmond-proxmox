@@ -78,8 +78,14 @@ enabled = true
 # `config init` writes one receiver's file, so bring-up configures it, not this template.
 [component.chirp-recorder]
 enabled = true
+
+# frc-contesting, the contesting and DXing dashboard at /frc/, joined the dasi2 core in v3.103
+# (sigmond PR #129).  Where it runs, nginx answers on port 8000 and passes the station's pages
+# through from station-web.  The guard below caught this seventh drift at the v3.103 golden build.
+[component.frc-contesting]
+enabled = true
 EOF
-echo "### topology enabled: dasi2 set (radiod ka9q-web igmp-querier gpsdo-monitor hf-timestd wspr-recorder psk-recorder mag-recorder gmag-webui meteor-scatter hamsci-physics station-web hfdl-recorder chirp-recorder)"
+echo "### topology enabled: dasi2 set (radiod ka9q-web igmp-querier gpsdo-monitor hf-timestd wspr-recorder psk-recorder mag-recorder gmag-webui meteor-scatter hamsci-physics station-web hfdl-recorder chirp-recorder frc-contesting)"
 
 # ⛔ The topology above restates the dasi2 profile BY HAND, and it has drifted
 # from the catalog four times: meteor-scatter (2026-08-08), gmag-webui
