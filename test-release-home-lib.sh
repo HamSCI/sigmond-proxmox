@@ -24,9 +24,9 @@ g add lib; g commit -q -m "no list yet"
 NOLIST="$(g rev-parse HEAD)"
 
 sha() { printf '%s' "$1" | sha1sum | cut -c1-40; }
-ROWS="callhash codar-sounder ft8_lib gmag-webui gpsdo-monitor hamsci-dsp hamsci-physics
+ROWS="callhash chirp-recorder ft8_lib gmag-webui gpsdo-monitor hamsci-dsp hamsci-physics
 hf-tec hf-timestd hfdl-recorder hs-uploader igmp-querier ka9q-python ka9q-radio ka9q-web
-mag-recorder meteor-scatter onion psk-recorder sigmond-proxmox sigmond-rac station-web
+mag-recorder meteor-scatter psk-recorder sigmond-proxmox sigmond-rac station-web
 superdarn-sounder ubersdr_wsprd wsjtx wspr-recorder"
 mkdir -p "$S/release"
 {

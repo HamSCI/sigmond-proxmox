@@ -1,7 +1,7 @@
 #!/bin/bash
 # test-bare-metal.sh -- the rig's bare-metal install test.  Runs ON the rig.
 #
-#   test-bare-metal.sh <version> [--commit SHA] [--dry-run]
+#   test-bare-metal.sh <version> [--commit SHA] [--system debian-13|ubuntu-26.04] [--dry-run]
 #
 # The image test proves the Proxmox path.  This test proves the other one:
 # an operator's own Debian machine, set up from sigmond's
@@ -9,6 +9,13 @@
 # own commands into it at the sigmond commit under test, runs the bring-up
 # the doc names, and judges `smd check`.  sigmond's bless gate 10 reads the
 # record it writes.
+#
+# --system ubuntu-26.04 runs the same test on Ubuntu 26.04 LTS, the doc's
+# second system.  Its records go to $RIG_DIR/bare-metal/ubuntu-26.04/, which
+# bless gate 10u reads, so neither system's PASS can stand in for the other's.
+# It has its own VM name, disk, pidfile and port (5560), so the two may run at
+# the same time where the rig has the memory.  Ubuntu's cloud image carries
+# the generic kernel already, so nothing swaps there.
 #
 # What it runs, and where each piece comes from:
 #   - the commit: --commit, else the golden VM's sigmond commit (C4,
@@ -58,7 +65,8 @@
 #
 # Env: APPLIANCE_RIG_ROOT (default $HOME/appliance), SIGMOND_REPO (default
 # $RIG_ROOT/repos/sigmond), APPLIANCE_VMBUILD_DIR (default $RIG_ROOT/vmbuild:
-# debian-13-genericcloud-amd64.qcow2, seed.iso), APPLIANCE_BUILD_DIR (default
+# debian-13-genericcloud-amd64.qcow2, ubuntu-26.04-server-cloudimg-amd64.img,
+# seed.iso), APPLIANCE_BUILD_DIR (default
 # $RIG_ROOT/build: applkey), RIG_DIR (default $RIG_ROOT/v3),
 # APPLIANCE_BUILD_MEM (MiB; default sized as build-golden-vm.sh sizes it).
 set -u
@@ -66,11 +74,12 @@ say(){ echo "[bare-metal $(date '+%T')] $*"; }
 die(){ say "FATAL: $*"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-usage(){ echo "usage: $0 <version> [--commit SHA] [--dry-run]" >&2; exit 2; }
-VERSION=""; COMMIT=""; DRY=0
+usage(){ echo "usage: $0 <version> [--commit SHA] [--system debian-13|ubuntu-26.04] [--dry-run]" >&2; exit 2; }
+VERSION=""; COMMIT=""; DRY=0; SYSTEM=debian-13
 while [ $# -gt 0 ]; do
     case "$1" in
         --commit) [ $# -ge 2 ] || usage; COMMIT="$2"; shift 2 ;;
+        --system) [ $# -ge 2 ] || usage; SYSTEM="$2"; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         -h|--help) usage ;;
         -*) usage ;;
@@ -78,13 +87,21 @@ while [ $# -gt 0 ]; do
     esac
 done
 [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || usage
+# Per system: base image, VM name, ssh port, disk name, records.
+case "$SYSTEM" in
+    debian-13)    BASEIMG=debian-13-genericcloud-amd64.qcow2; VMNAME=baremetal; PORT=5558
+                  DISKNAME=bare-metal-test; SUBDIR="" ;;
+    ubuntu-26.04) BASEIMG=ubuntu-26.04-server-cloudimg-amd64.img; VMNAME=baremetal-ubuntu; PORT=5560
+                  DISKNAME=bare-metal-ubuntu-test; SUBDIR=/ubuntu-26.04 ;;
+    *) usage ;;
+esac
 
 RIG_ROOT="${APPLIANCE_RIG_ROOT:-$HOME/appliance}"
 SIGMOND_REPO="${SIGMOND_REPO:-$RIG_ROOT/repos/sigmond}"
 VMBUILD_DIR="${APPLIANCE_VMBUILD_DIR:-$RIG_ROOT/vmbuild}"
 BUILD_DIR="${APPLIANCE_BUILD_DIR:-$RIG_ROOT/build}"
 RIG_DIR="${RIG_DIR:-$RIG_ROOT/v3}"
-BM_DIR="$RIG_DIR/bare-metal"
+BM_DIR="$RIG_DIR/bare-metal$SUBDIR"
 # shellcheck disable=SC1091
 . "$HERE/release-home-lib.sh" || die "cannot source $HERE/release-home-lib.sh"
 # shellcheck disable=SC1091
@@ -131,7 +148,7 @@ bmd script --doc "$DOC" --commit "$COMMIT" --part install > "$WORK/bm-install.sh
     || die "cannot build the install part from the doc"
 bmd script --doc "$DOC" --commit "$COMMIT" --part bringup > "$WORK/bm-bringup.sh" \
     || die "cannot build the bring-up part from the doc"
-say "testing $VERSION at sigmond $COMMIT; doc commands ${DIGEST:0:12} (origin/main $(git -C "$SIGMOND_REPO" rev-parse --short origin/main))"
+say "testing $VERSION on $SYSTEM at sigmond $COMMIT; doc commands ${DIGEST:0:12} (origin/main $(git -C "$SIGMOND_REPO" rev-parse --short origin/main))"
 
 if [ "$DRY" = 1 ]; then
     echo "--- install part (one ssh session) ---"
@@ -144,26 +161,26 @@ if [ "$DRY" = 1 ]; then
 fi
 
 # ---- the VM -----------------------------------------------------------------
-BASE="$VMBUILD_DIR/debian-13-genericcloud-amd64.qcow2"
+BASE="$VMBUILD_DIR/$BASEIMG"
 SEED="$VMBUILD_DIR/seed.iso"
 KEY="$BUILD_DIR/applkey"
-DISK="$RIG_DIR/bare-metal-test.qcow2"
-PIDF="$RIG_DIR/bare-metal-test.pid"
+DISK="$RIG_DIR/$DISKNAME.qcow2"
+PIDF="$RIG_DIR/$DISKNAME.pid"
 [ -f "$BASE" ] || die "base qcow2 missing: $BASE (check APPLIANCE_VMBUILD_DIR)"
 [ -f "$SEED" ] || die "seed iso missing: $SEED (check APPLIANCE_VMBUILD_DIR)"
 [ -f "$KEY" ]  || die "ssh key missing: $KEY (check APPLIANCE_BUILD_DIR)"
 # ServerAliveInterval: a bring-up may run an hour in one session.
 SSHOPT="-i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=60"
-vm(){ ssh -n $SSHOPT -p 5558 build@127.0.0.1 "$1"; }
-to_vm(){ scp $SSHOPT -P 5558 "$1" "build@127.0.0.1:$2"; }
+vm(){ ssh -n $SSHOPT -p $PORT build@127.0.0.1 "$1"; }
+to_vm(){ scp $SSHOPT -P $PORT "$1" "build@127.0.0.1:$2"; }
 
 # Stop the VM this test started, by its pidfile.  The pid must still be a
-# qemu named baremetal: a stale pidfile may name a recycled pid.
+# qemu with this VM's name: a stale pidfile may name a recycled pid.
 stop_vm(){
     [ -s "$PIDF" ] || return 0
     local pid i
     pid="$(cat "$PIDF" 2>/dev/null)"
-    if [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q -- '-name baremetal'; then
+    if [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q -- "-name $VMNAME "; then
         sudo kill "$pid" 2>/dev/null
         for i in $(seq 1 30); do sudo kill -0 "$pid" 2>/dev/null || break; sleep 1; done
         sudo kill -9 "$pid" 2>/dev/null
@@ -174,7 +191,7 @@ trap 'stop_vm; rm -rf "$WORK"' EXIT
 
 stop_vm
 if vm true 2>/dev/null; then
-    die "something already answers ssh on 127.0.0.1:5558; this test will not share the port"
+    die "something already answers ssh on 127.0.0.1:$PORT; this test will not share the port"
 fi
 
 if [ -z "${APPLIANCE_BUILD_MEM:-}" ]; then
@@ -186,13 +203,13 @@ if [ -z "${APPLIANCE_BUILD_MEM:-}" ]; then
     fi
 fi
 
-say "fresh disk from the debian-13 base, 40G"
+say "fresh disk from the $SYSTEM base, 40G"
 cp "$BASE" "$DISK" || die "cannot copy $BASE to $DISK"
 qemu-img resize "$DISK" 40G >/dev/null || die "qemu-img resize $DISK failed"
-say "booting VM baremetal (${APPLIANCE_BUILD_MEM}M, ssh :5558, USB controller qemu-xhci)"
-sudo qemu-system-x86_64 -name baremetal -enable-kvm -m "$APPLIANCE_BUILD_MEM" -smp 4 -cpu host \
+say "booting VM $VMNAME (${APPLIANCE_BUILD_MEM}M, ssh :$PORT, USB controller qemu-xhci)"
+sudo qemu-system-x86_64 -name "$VMNAME" -enable-kvm -m "$APPLIANCE_BUILD_MEM" -smp 4 -cpu host \
   -drive file="$DISK",if=virtio -drive file="$SEED",media=cdrom \
-  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:5558-:22 -device virtio-net,netdev=n0 \
+  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PORT-:22 -device virtio-net,netdev=n0 \
   -device qemu-xhci,id=xhci \
   -display none -daemonize -pidfile "$PIDF" || die "qemu would not start"
 
@@ -200,6 +217,7 @@ wait_ssh(){ local i; for i in $(seq 1 "$1"); do vm true 2>/dev/null && return 0;
 wait_ssh 60 || die "the VM's ssh never came up (no record: a rig fault)"
 say "VM up"
 
+if [ "$SYSTEM" = debian-13 ]; then
 # Machine prep, not the doc: the generic kernel (see the header).
 say "prep: swap the cloud kernel for the generic one (the cloud kernel has no USB stack)"
 # A fresh cloud image ships with no package lists.
@@ -215,6 +233,9 @@ if [ -n "${CLOUDPKGS// }" ]; then
 fi
 vm "sudo reboot" 2>/dev/null; sleep 10
 wait_ssh 36 || die "the VM did not come back after the kernel swap"
+fi
+GOTOS="$(vm ". /etc/os-release && echo \$ID-\$VERSION_ID" 2>/dev/null | tr -d '[:space:]')"
+[ "$GOTOS" = "$SYSTEM" ] || die "the VM runs '${GOTOS:-nothing}', not $SYSTEM (no record: a rig fault)"
 KVER="$(vm "uname -r" 2>/dev/null)"
 case "$KVER" in *cloud*|"") die "prep: still on the cloud kernel ('$KVER')";; esac
 vm "dpkg -l | grep -q 'linux-image.*cloud'" && die "prep: a cloud kernel package is still installed"
