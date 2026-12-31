@@ -373,7 +373,7 @@ ends with a verdict:
                       Fix: sigmond-vm sudo systemctl restart mag-recorder
  wait  GRAPE          first files due in about 7 min (hf-timestd started 4 min ago)
  ok    storage        /var/lib has 61 % free
- wait  uploads        off, new station: check the lines above, then run: sigmond-vm smd sink upload
+ wait  uploads        off, new station: it stores no spots until you confirm its name and place; run: sigmond-vm smd setup confirm
  --    meteor scatter not on this station
  ok    receiver page  IPv4 http://192.168.1.50:8081   IPv6 http://[2601:db8::50]:8081
  ok    station pages  IPv4 http://192.168.1.50:8000   IPv6 http://[2601:db8::50]:8000
@@ -411,9 +411,31 @@ you to check the antenna and its cable before anything else.  When the radio its
 stopped, the line says so instead and asks you to tell your fleet admin.
 
 A new station sends nothing yet.  It starts with its site sink switch at `off`: it
-records and decodes, but sends no spots or data to wsprdaemon.org or PSWS.  So the uploads line shows `wait` and says `new station`.
+records and decodes, but stores no spots and sends no data to wsprdaemon.org or PSWS.  So
+the uploads line shows `wait` and says `new station`.  Four steps take it from there.  The
+page `http://<host address>:8000/setup` shows all four, from any computer on the station's
+network, and so does this command:
 
-When every other line shows `ok` or `--`, turn the uploads on:
+```
+sigmond-vm smd setup
+```
+
+1. **Who and where the station is.**  Read the callsign, the reporter ID and the grid
+   square.  If one is wrong, run `sigmond-setup --reconfigure`.  When all are right, say so:
+
+   ```
+   sigmond-vm smd setup confirm
+   ```
+
+   The station now stores what it decodes.  It still sends nothing.
+2. **The sensors.**  The receiver, the antenna, the GPS clock, the timing and the
+   magnetometer each get a line that says what the station found.
+3. **Data in the station's own store.**  Allow fifteen minutes after step 1.  Then each
+   line should say that recent data arrived under the station's own name.
+4. **Decide about sending.**  The page names what goes where.  Nothing obliges you to
+   send today: the station keeps recording.  It drops its oldest stored spots in time.
+
+When you decide to send, turn the uploads on:
 
 ```
 sigmond-vm smd sink upload
@@ -543,7 +565,7 @@ More: [remote access §8](https://github.com/HamSCI/sigmond/blob/main/docs/opera
 | The panel prints `ssh root@<host address> 'sigmond-setup --rac-off'` where this guide says `smd remote off` | The VM and the host have not paired, or the host's last check of the pairing failed (§10). Type the panel's line from another computer; it works the same switch |
 | The panel prints `bring-up ran WITHOUT the radio` | No SDR stood on the USB bus when bring-up ran. Plug the SDR in. Bring-up finishes by itself, and nothing else needs your hands |
 | The panel prints `the decoder VM's guest agent does not answer` | The host cannot ask the decoder VM anything for the moment. The radio and the uploads go on. The panel tries a reset at every refresh, every five minutes. When the line stays for more than ten minutes while the VM runs, tell your fleet admin |
-| No spots after 30 minutes | Expected on a new station until you turn the uploads on (§9). At the host's console, type `sigmond-check`. If the uploads line says `new station`, check the other lines as §9 describes, then type `sigmond-vm smd sink upload`. If it shows `off` or `hold` with any other reason, ask your fleet admin. If the PSK or WSPR line shows `FAIL` with no fix, do what it says: it names the antenna and its cable, or a radio that has stopped. Then send the whole output to your fleet admin |
+| No spots after 30 minutes | Expected on a new station until you turn the uploads on (§9). At the host's console, type `sigmond-check`. If the uploads line says `new station`, type `sigmond-vm smd setup` and follow its four steps (§9). If it shows `off` or `hold` with any other reason, ask your fleet admin. If the PSK or WSPR line shows `FAIL` with no fix, do what it says: it names the antenna and its cable, or a radio that has stopped. Then send the whole output to your fleet admin |
 | Anything else | Your fleet admin can log in through remote access and fix it — just ask. If you turned remote access off, run `smd remote on` in the VM first |
 
 More symptoms and the decision tree: [operator troubleshooting](https://github.com/HamSCI/sigmond/blob/main/docs/operator/troubleshooting.md).
@@ -590,7 +612,8 @@ then shipped to their permanent home. Keep the site sink switch at `off`
 until the station knows where it stands:
 
 1. At the staging site, leave the site sink switch at `off`; a new station
-   starts that way. Check reception there with `sigmond-check` (§9): every
+   starts that way. Do not run `smd setup confirm` there: the grid square is
+   not the station's own yet. Check reception with `sigmond-check` (§9): every
    line but uploads should show `ok` or `--`. No data leaves the station.
 2. At the destination, log into the **Proxmox host** (`ssh root@<host address>`,
    or the console before the USB controllers were handed to the VM) and run
@@ -609,5 +632,6 @@ until the station knows where it stands:
    switch earlier; verify on wsprnet after about 15 minutes. If it gives any
    reason but `new station: …`, or says `fill` or `hold (legacy)`, someone
    set the switch on purpose; ask your fleet admin. If it still gives the reason
-   `new station: …`, run `smd sink upload` (§9 explains the packing window),
-   then verify on wsprnet after about 15 minutes.
+   `new station: …`, follow the four steps of `smd setup` (§9): confirm the name
+   and grid square, check the sensors and the stored data, then run
+   `smd sink upload`. Verify on wsprnet after about 15 minutes.
