@@ -233,6 +233,8 @@ switch at off.  It records and decodes but stores no spots and sends no data;
 only its heartbeat goes out.  Open  http://<host-ip>:8000/setup  from another
 computer, or log in to the VM and run:
     smd setup
+(An image older than v3.104 has no  smd setup.  There, check the callsign and
+grid square, then go straight to  smd sink upload.)
 It shows four steps.
   1. Read the callsign, reporter ID and grid square.  If they are right, run:
          smd setup confirm
