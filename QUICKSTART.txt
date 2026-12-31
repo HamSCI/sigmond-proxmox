@@ -218,10 +218,18 @@ The console panel lists every address and login with your real values.
   Station pages     http://<host-ip>:8000
   Magnetometer      http://<host-ip>:8082
 
-ONE PASSWORD for the whole station, starting as  hamsci-sigmond.  The
-wizard copies the host's root password to the VM's sigmond, hamsci and root
-accounts (root login over ssh stays off on the VM).  CHANGE IT: run
-passwd on the host and in the VM.
+ONE PASSWORD for the whole station, and it belongs to this station alone.
+The host makes it on first boot and shows it on the console screen.  WRITE
+IT DOWN, then run  sigmond-password-recorded  on the host.  It asks you to
+type the password back; once you get it right, the screen stops showing it.
+Keep it in a password manager or a sealed envelope with your IT office, never
+taped to the station.  Forgot it?  INSTALL.md section 10 says how to get a
+new one.  The wizard copies the host's root password to the VM's
+sigmond, hamsci and root accounts (root login over ssh stays off on the VM).
+
+LOG IN WITH A KEY: at the station's screen, log in as root and choose "Let
+someone log in with a key".  Type a GitHub user name, or plug in a USB stick
+holding a .pub file.  That person then logs in to the VM with no password.
 
 PSWS: log in to the VM; its banner shows this machine's public upload key.
 Paste it into the PSWS portal for your station, then run:  smd psws verify

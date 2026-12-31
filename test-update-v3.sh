@@ -270,13 +270,19 @@ say "raw guest captures: $WORK$([ -d "$WORK_PREV" ] && echo "  (previous run rot
 # gate into a library mid-release is a larger risk than two duplicated
 # helpers, so the duplication is deliberate — change them together.
 KEY="$HOME/appliance/build/applkey"
-SSHPASSWORD="${SIGMOND_TEST_PASSWORD:-hamsci-sigmond}"
+# No default password: images no longer share one (build-usb-v3.sh makes a
+# fresh install password per image, and firstboot replaces it with the
+# station's own).  The rig gets in with the operator key its account holds,
+# since every image installs operators/*.pub as root's keys.  A password works
+# only when the run sets SIGMOND_TEST_PASSWORD.
+SSHPASSWORD="${SIGMOND_TEST_PASSWORD:-}"
 # ServerAlive* is the one intentional difference from the sibling: a single
 # `qm guest exec` carrying `smd update --apply` can block this ssh session
 # for many minutes with no traffic, and a silently dropped session would
 # look exactly like an update that hung.
 SSHOPTS="-p 5561 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=20 root@127.0.0.1"
 SSHKEY="ssh -i $KEY $SSHOPTS"
+SSHOP="ssh -o BatchMode=yes ${SIGMOND_TEST_OPKEY:+-i $SIGMOND_TEST_OPKEY} $SSHOPTS"
 SSHPW="sshpass -p $SSHPASSWORD ssh $SSHOPTS"
 SSHN=""
 VMID=100
@@ -291,11 +297,12 @@ resolve_ssh(){
     fi
     for i in $(seq 1 "$tries"); do
         if $SSHKEY true 2>/dev/null; then SSHN="$SSHKEY"; say "auth: ssh test key accepted"; return 0; fi
-        if $SSHPW true 2>/dev/null; then SSHN="$SSHPW"; say "auth: test key not accepted, falling back to image-default password (release build)"; return 0; fi
+        if $SSHOP true 2>/dev/null; then SSHN="$SSHOP"; say "auth: operator key accepted"; return 0; fi
+        if [ -n "$SSHPASSWORD" ] && $SSHPW true 2>/dev/null; then SSHN="$SSHPW"; say "auth: keys not accepted, using SIGMOND_TEST_PASSWORD"; return 0; fi
         sleep "$delay"
     done
     if vm_running; then
-        say "FATAL: nested host is up but neither ssh key nor password auth worked${label:+ ($label)}"
+        say "FATAL: nested host is up but no ssh key (test or operator) and no password worked${label:+ ($label)}"
     else
         say "FATAL: nested PVE ssh never came up${label:+ ($label)}"
     fi

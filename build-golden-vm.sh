@@ -149,7 +149,7 @@ else
         say "  $bits $fp $comment"
     done
 fi
-$SCP provision.sh provision-components.sh build@127.0.0.1:
+$SCP provision.sh provision-components.sh close-build-account.sh build@127.0.0.1:
 [ -n "$OPKEY" ] && $SCP "$OPKEY" build@127.0.0.1:operator-keys
 $SCP wisdomf-ryzen5825u build@127.0.0.1:wisdomf
 # top(1) config showing P (last-used CPU) beside %CPU — baked into the
@@ -317,8 +317,18 @@ else
 fi
 rm -f native-built.lines.new
 
-say "shutting down VM (halt, not reboot — no machine-id now)"
-$SSH "sudo shutdown -h now" 2>/dev/null
+# The last login of all.  The build account shares one key across every image
+# and has sudo without a password, so it must not reach a station.  Its home
+# holds provision.log: keep a copy on the rig first.
+$SSH "cat provision.log" > golden-v3-provision.log 2>/dev/null
+say "closing the build account and shutting down (halt, not reboot — no machine-id now)"
+CLOSED=$($SSH "sudo bash ./close-build-account.sh --halt" 2>&1)
+printf '%s\n' "$CLOSED" | sed 's/^/  /'
+if ! printf '%s\n' "$CLOSED" | grep -q '^### BUILD ACCOUNT CLOSED'; then
+    say "FATAL: the build account is still open — template NOT replaced"
+    rm -f golden-v3-revs.txt.new golden-v3-sigmond-commit.txt.new manifest-raw.txt.new native-built.txt.new
+    exit 1
+fi
 for i in $(seq 1 24); do pgrep -f "name goldenv3" >/dev/null || break; sleep 5; done
 pgrep -f "name goldenv3" >/dev/null && { say "force stop"; sudo pkill -f "name goldenv3"; sleep 3; }
 

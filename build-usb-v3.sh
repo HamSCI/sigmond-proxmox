@@ -254,6 +254,25 @@ say "answer file (fqdn carries the version)"
 sed -e "s|^fqdn = .*|fqdn = \"sigmond-appliance-${VTAG}.local\"|" \
     "$BUILD_DIR/answer.toml" > answer-v3.toml
 grep -q "sigmond-appliance-${VTAG}" answer-v3.toml || { say "FATAL: fqdn substitution failed"; exit 1; }
+# The install password: fresh for each image, never the one in the repo.  It
+# lives on a station only from install to firstboot, which replaces it with a
+# password of the station's own (firstboot-v3.sh).  The ISO carries only its
+# hash.  The plaintext stays beside the build, mode 600, for the nested test
+# rig (SIGMOND_TEST_PASSWORD); nobody needs it after firstboot.
+command -v openssl >/dev/null 2>&1 || die "openssl needed to hash the install password"
+INSTALL_PW=$(LC_ALL=C tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' </dev/urandom | head -c 20)
+[ "${#INSTALL_PW}" -eq 20 ] || die "could not generate an install password"
+INSTALL_PW_HASH=$(printf '%s' "$INSTALL_PW" | openssl passwd -6 -stdin) \
+    || die "could not hash the install password"
+( umask 077; printf '%s\n' "$INSTALL_PW" > install-password-v3.txt )
+awk -v h="$INSTALL_PW_HASH" '
+    /^root-password(-hashed)? *=/ { print "root-password-hashed = \"" h "\""; next }
+    { print }
+' answer-v3.toml > answer-v3.toml.new && mv answer-v3.toml.new answer-v3.toml
+grep -q '^root-password-hashed = "\$6\$' answer-v3.toml \
+    || die "answer.toml has no hashed root password after substitution"
+grep -q '^root-password *=' answer-v3.toml && die "answer.toml still carries a plaintext root password"
+unset INSTALL_PW
 # The PM host used to ship with root-password ONLY -- the same published
 # password on every station in the fleet, unattributable and unrevocable.  A
 # build-host test key lived here for non-release builds and was stripped for

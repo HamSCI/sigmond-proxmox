@@ -1276,21 +1276,23 @@ sp2_gx(){
 }
 
 KEY="$HOME/appliance/build/applkey"
-# --release builds strip root-ssh-keys from answer-v3.toml on purpose
-# (build-usb-v3.sh RELEASE branch) so the test key never lands on a
-# shipping image. Those images still take the documented image-default
-# root password (firstboot-v3.sh: "console/SSH login: root / hamsci-sigmond").
-# Overridable, not a new secret — this password is already public in the
-# wizard output and project docs.
-SSHPASSWORD="${SIGMOND_TEST_PASSWORD:-hamsci-sigmond}"
+# build-usb-v3.sh puts operators/*.pub, not the test key, in root-ssh-keys,
+# so the test key may not land on the image; the operator key does.
+# No default password: images no longer share one (build-usb-v3.sh makes a
+# fresh install password per image, and firstboot replaces it with the
+# station's own).  The rig gets in with the operator key its account holds,
+# since every image installs operators/*.pub as root's keys.  A password works
+# only when the run sets SIGMOND_TEST_PASSWORD.
+SSHPASSWORD="${SIGMOND_TEST_PASSWORD:-}"
 SSHOPTS="-p 5561 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 root@127.0.0.1"
 SSHKEY="ssh -i $KEY $SSHOPTS"
+SSHOP="ssh -o BatchMode=yes ${SIGMOND_TEST_OPKEY:+-i $SIGMOND_TEST_OPKEY} $SSHOPTS"
 SSHPW="sshpass -p $SSHPASSWORD ssh $SSHOPTS"
 SSHN=""  # resolved once by resolve_ssh(); every call site below reads $SSHN
 OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd
 [ -f "$OVMF_CODE" ] || OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd
-USBIMG="${USBIMG:-$(ls -t sigmond-v3*.img sigmond-appliance-v3*.img 2>/dev/null | head -1)}"
-[ -n "$USBIMG" ] || { say "FATAL: no sigmond-v3*.img or sigmond-appliance-v3*.img found"; exit 1; }
+USBIMG="${USBIMG:-$(ls -t sigmond-v[0-9]*.img sigmond-appliance-v[0-9]*.img 2>/dev/null | head -1)}"
+[ -n "$USBIMG" ] || { say "FATAL: no sigmond-v*.img or sigmond-appliance-v*.img found"; exit 1; }
 
 # USBIMG may arrive as a bare filename (the default, found relative to $PWD)
 # or as an absolute path from a caller that resolved it already.  Normalise
@@ -1373,8 +1375,8 @@ boot_vm(){ # boot_vm <with_usb 0|1> <serial_log>
 
 # resolve_ssh <tries> <delay> [label]: wait for the nested host's ssh to
 # answer and pin $SSHN to whichever auth method it accepts — key first
-# (fast path, works on non-release builds), password fallback (release
-# builds, whose test key build-usb-v3.sh strips on purpose). Resolves once:
+# (fast path), then the operator key, then SIGMOND_TEST_PASSWORD if the run
+# sets one. Resolves once:
 # if $SSHN is already pinned from an earlier call in this run, it just
 # retries that same command — it does not re-probe both methods every time.
 # On total failure it tells apart "host never came up" (qemu process gone)
@@ -1389,11 +1391,12 @@ resolve_ssh(){
     fi
     for i in $(seq 1 "$tries"); do
         if $SSHKEY true 2>/dev/null; then SSHN="$SSHKEY"; say "auth: ssh test key accepted"; return 0; fi
-        if $SSHPW true 2>/dev/null; then SSHN="$SSHPW"; say "auth: test key not accepted, falling back to image-default password (release build)"; return 0; fi
+        if $SSHOP true 2>/dev/null; then SSHN="$SSHOP"; say "auth: operator key accepted"; return 0; fi
+        if [ -n "$SSHPASSWORD" ] && $SSHPW true 2>/dev/null; then SSHN="$SSHPW"; say "auth: keys not accepted, using SIGMOND_TEST_PASSWORD"; return 0; fi
         sleep "$delay"
     done
     if vm_running; then
-        say "FATAL: nested host is up but neither ssh key nor password auth worked${label:+ ($label)}"
+        say "FATAL: nested host is up but no ssh key (test or operator) and no password worked${label:+ ($label)}"
     else
         say "FATAL: nested PVE ssh never came up${label:+ ($label)}"
     fi
@@ -1799,6 +1802,18 @@ if [ -n "$RHASH" ] && [ "$VHASH" = "$RHASH" ]; then
     say "VM password hash matches PM root ✓"
 else
     say "FATAL: VM hamsci hash does not match PM root (wizard hash-copy mangled: pm=${RHASH:0:12}... vm=${VHASH:0:12}...)"; exit 1
+fi
+
+# The image build's own login must not reach a station (close-build-account.sh).
+# The update rig's base image is an older release and still has it.
+if [ "${SINK_BASE_IMAGE:-0}" != 1 ]; then
+    BA_OUT=$($SSHN "qm guest exec $VMID --timeout 30 -- bash -c 'getent passwd build >/dev/null && echo BA-ACCOUNT; test -e /home/build && echo BA-HOME; grep -rqs ^build /etc/sudoers.d && echo BA-SUDO; grep -rqs appliance-test-key /root/.ssh /home/*/.ssh /etc/ssh && echo BA-KEY; echo BA-LOOKED'" 2>&1)
+    case "$BA_OUT" in
+        *BA-ACCOUNT*|*BA-HOME*|*BA-SUDO*|*BA-KEY*)
+            say "FATAL: the image build's login is still on the station: $(echo "$BA_OUT" | grep -oE 'BA-[A-Z]+' | tr '\n' ' ')"; exit 1 ;;
+        *BA-LOOKED*) say "the image build's login is gone from the decoder VM ✓" ;;
+        *) say "FATAL: could not look for the image build's login: $BA_OUT"; exit 1 ;;
+    esac
 fi
 
 say "verifying identity inside decoder VM (post-reboot)"

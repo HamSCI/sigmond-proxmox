@@ -100,9 +100,9 @@ S="$T/sigmond"; O="$T/origin.git"; mkdir -p "$S/lib" "$S/release" "$S/docs"
 cp -r "$SIGMOND_REPO/lib/sigmond" "$S/lib/"
 find "$S/lib" -name __pycache__ -prune -exec rm -rf {} +
 g() { git -C "$S" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
-ROWS="callhash codar-sounder ft8_lib gmag-webui gpsdo-monitor hamsci-dsp hamsci-physics
+ROWS="callhash chirp-recorder ft8_lib gmag-webui gpsdo-monitor hamsci-dsp hamsci-physics
 hf-tec hf-timestd hfdl-recorder hs-uploader igmp-querier ka9q-python ka9q-radio ka9q-web
-mag-recorder meteor-scatter onion psk-recorder sigmond-proxmox sigmond-rac station-web
+mag-recorder meteor-scatter psk-recorder sigmond-proxmox sigmond-rac station-web
 superdarn-sounder ubersdr_wsprd wsjtx wspr-recorder"
 {
     echo '# sigmond release list -- fixture'
@@ -173,6 +173,7 @@ echo "ssh $cmd" >> "$FAKE_DIR/ssh.log"
 if [ ! -e "$FAKE_DIR/booted" ] || [ "${FAKE_NEVER_UP:-0}" = 1 ]; then exit 255; fi
 case "$cmd" in
     true) exit 0 ;;
+    *os-release*) echo "${FAKE_OS:-debian-13}" ;;
     *"uname -r"*) echo "6.12.57+deb13-amd64" ;;
     *"grep -q 'linux-image.*cloud'"*) exit 1 ;;
     *"/sys/bus/usb/devices"*) [ "${FAKE_NO_USB:-0}" = 1 ] || echo /sys/bus/usb/devices/usb1 ;;
@@ -408,6 +409,25 @@ before="$(nrec)"
 out="$(FAKE_NO_USB=1 run v3.94 --commit "$SC")"; rc=$?
 [ "$rc" != 0 ] && [ "$(nrec)" = "$before" ] && grep -qi 'usb' <<< "$out" \
     && ok "a VM with no USB bus stops before the doc runs, no record" || bad "no USB" "rc=$rc $(tail -5 <<< "$out")"
+
+# ── --system ubuntu-26.04: its own image, VM, port and records; no kernel swap ──
+U=ubuntu-26.04; UB="$R/v3/bare-metal/$U"
+: > "$R/vmbuild/ubuntu-26.04-server-cloudimg-amd64.img"
+before="$(nrec)"
+out="$(FAKE_OS=$U run v3.94 --commit "$SC" --system $U)"; rc=$?
+r="$(ls "$UB"/v3.94-*.record 2>/dev/null | tail -1)"
+[ "$rc" = 0 ] && [ -n "$r" ] && [ "$(key "$r" result)" = PASS ] && [ "$(nrec)" = "$before" ] \
+    && ok "Ubuntu's PASS lands in bare-metal/$U and nowhere else" || bad "Ubuntu record" "rc=$rc $(tail -5 <<< "$out")"
+args="$(cat "$T/qemu.args" 2>/dev/null)"
+grep -q -- '-name baremetal-ubuntu' <<< "$args" && grep -q '127.0.0.1:5560-:22' <<< "$args" \
+    && grep -q 'bare-metal-ubuntu-test.qcow2' <<< "$args" \
+    && ok "Ubuntu has its own VM name, disk and port" || bad "Ubuntu qemu args" "$args"
+grep -q 'linux-image-amd64' "$T/ssh.log" && bad "Ubuntu ran Debian's kernel swap" || ok "no kernel swap on Ubuntu"
+out="$(run v3.94 --commit "$SC" --system $U)"; rc=$?
+[ "$rc" != 0 ] && grep -q "not $U" <<< "$out" && [ "$(ls "$UB"/*.record | wc -l)" = 1 ] \
+    && ok "a VM running another system writes no record" || bad "wrong system" "rc=$rc $(tail -3 <<< "$out")"
+out="$(run v3.94 --commit "$SC" --system fedora)"; rc=$?
+[ "$rc" = 2 ] && ok "an unknown --system refuses" || bad "unknown system" "rc=$rc"
 
 # ── the doc at origin/main without the checkout line refuses, naming it ──
 doc 0 > "$S/docs/install-bare-metal.md"

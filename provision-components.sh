@@ -65,17 +65,15 @@ enabled = true
 [component.station-web]
 enabled = true
 
-# hfdl-recorder and codar-sounder joined the dasi2 core on 2026-11-12 (sigmond 5c00e99): every
-# station sends HFDL squitter and CODAR timing rows to sigmondb.  The guard below caught the
+# hfdl-recorder joined the dasi2 core on 2026-11-12 (sigmond 5c00e99): every station sends HFDL
+# squitter timing rows to sigmondb.  The guard below caught the
 # fifth drift at the v3.91 golden build.
 [component.hfdl-recorder]
 enabled = true
 
-# chirp-recorder took codar-sounder's place in the dasi2 core in v3.100 (sigmond a39a6bc1).
-# codar-sounder is retired ([deprecated.codar-sounder]), so a fresh image carries no checkout of
-# it; a station that still runs it moves at `smd align --apply` (chirp_migrate.cutover).  The
-# guard below caught this sixth drift at the v3.100 golden build.  chirp-recorder's
-# `config init` writes one receiver's file, so bring-up configures it, not this template.
+# chirp-recorder joined the dasi2 core in v3.100 (sigmond a39a6bc1).  The guard below caught this
+# sixth drift at the v3.100 golden build.  Its `config init` writes one receiver's file, so
+# bring-up configures it, not this template.
 [component.chirp-recorder]
 enabled = true
 
@@ -205,7 +203,12 @@ echo "### COMPONENTS DONE (rc=$RC) $(date -u)"
 
 echo "### operator account: hamsci (fleet convention, NOPASSWD sudo, rob's key)"
 sudo useradd -m -s /bin/bash hamsci 2>/dev/null || true
-echo 'hamsci:hamsci-sigmond' | sudo chpasswd   # ONE password everywhere (rob 2026-07-30)
+# No password in the template.  It used to set the shared image password here
+# ("ONE password everywhere", rob 2026-07-30); the wizard already overwrites
+# hamsci's hash with the host root's (sigmond-wizard.sh, the hash copy), so a
+# station still has one password, now its own.  Locked until then: if the
+# hash copy ever fails, the account has no password rather than a public one.
+sudo passwd -l hamsci >/dev/null
 echo 'hamsci ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/hamsci >/dev/null
 sudo chmod 440 /etc/sudoers.d/hamsci
 # top(1): show P (last-used CPU) beside %CPU.  Stock top omits it, and on

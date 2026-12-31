@@ -30,7 +30,21 @@ if [ -s "$TMP/block.sh" ] && bash -n "$TMP/block.sh"; then
         || bad "_hl is not bare with colour off"
 else
     bad "could not extract the panel_colour block" "markers missing or the block does not parse"
-    printf '\n%s: %d passed, %d failed\n' "$(basename "$0")" "$pass" "$fail"; exit 1
+    echo "── the station's own password ─────────────────────────────────────"
+if grep -q "${ESC}\[1;33m$SPW${ESC}\[0m   <-- WRITE IT DOWN, then run" "$TMP/stn.issue" \
+   && grep -q "sigmond-password-recorded" "$TMP/stn.issue"; then
+    ok "a new station's panel shows its own password and how to stop showing it"
+else
+    bad "a new station's password is not on the panel" "$(grep -n -A1 'host  ' "$TMP/stn.issue")"
+fi
+grep -q "$SPW" "$TMP/rec.issue" \
+    && bad "the panel still shows the password after sigmond-password-recorded" \
+    || ok "once recorded, the panel no longer shows the password"
+grep -q "the station password, shown at install" "$TMP/rec.issue" \
+    && ok "once recorded, the panel names the password without showing it" \
+    || bad "the recorded panel lost its password line"
+
+printf '\n%s: %d passed, %d failed\n' "$(basename "$0")" "$pass" "$fail"; exit 1
 fi
 
 python3 - "$FB" "$TMP/issue.sh" <<'PYX'
@@ -67,6 +81,7 @@ run(){
     sed -e "s#/dev/tty1#$TMP/$t.vt1#g" -e "s#/etc/issue#$TMP/$t.issue#g" \
         -e "s#/etc/motd#$TMP/$t.motd#g" -e "s#/etc/shadow#$sh#g" \
         -e "s#/etc/sigmond-appliance#$TMP/fakeroot/etc/sigmond-appliance#g" \
+        -e "s#/root/sigmond-station-password#$TMP/$t.stationpw#g" \
         -e "s#/run/sigmond-issue.lock#$TMP/$t.lock#g" "$TMP/issue.sh" > "$TMP/$t.sh"
     : > "$TMP/$t.vt1"; : > "$TMP/$t.issue"; : > "$TMP/$t.motd"
     PATH="$TMP/bin:$PATH" SIGMOND_PANEL_COLOUR="$col" timeout 120 bash "$TMP/$t.sh" >/dev/null 2>&1
@@ -74,6 +89,13 @@ run(){
 run col 1 "$TMP/shadow.default"
 run plain 0 "$TMP/shadow.default"
 run cust 1 "$TMP/shadow.custom"
+# A new station: root uses the password firstboot generated, and the file that
+# holds it stands until someone runs sigmond-password-recorded.
+SPW=abcd-efgh-jkmn-pqrs-tuvw
+perl -e 'print "root:".crypt($ARGV[0],"\$6\$saltsalt\$")."::::::\n"' "$SPW" > "$TMP/shadow.station"
+echo "$SPW" > "$TMP/stn.stationpw"
+run stn 1 "$TMP/shadow.station"
+run rec 1 "$TMP/shadow.station"     # no rec.stationpw: recorded
 
 echo "── a full run ─────────────────────────────────────────────────────"
 if grep -q "${ESC}\[1;36m" "$TMP/col.issue" && grep -q "${ESC}\[1;36m" "$TMP/col.vt1"; then
@@ -127,6 +149,20 @@ fi
 grep -q "${ESC}\[1;33m" "$TMP/cust.issue" \
     && bad "a changed password was painted yellow" "yellow is the warning for the image default" \
     || ok "a station with its own password carries no yellow"
+
+echo "── the station's own password ─────────────────────────────────────"
+if grep -q "${ESC}\[1;33m$SPW${ESC}\[0m   <-- WRITE IT DOWN, then run" "$TMP/stn.issue" \
+   && grep -q "sigmond-password-recorded" "$TMP/stn.issue"; then
+    ok "a new station's panel shows its own password and how to stop showing it"
+else
+    bad "a new station's password is not on the panel" "$(grep -n -A1 'host  ' "$TMP/stn.issue")"
+fi
+grep -q "$SPW" "$TMP/rec.issue" \
+    && bad "the panel still shows the password after sigmond-password-recorded" \
+    || ok "once recorded, the panel no longer shows the password"
+grep -q "the station password, shown at install" "$TMP/rec.issue" \
+    && ok "once recorded, the panel names the password without showing it" \
+    || bad "the recorded panel lost its password line"
 
 printf '\n%s: %d passed, %d failed\n' "$(basename "$0")" "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -5,7 +5,8 @@ country = "us"
 fqdn = "sigmond-appliance.local"
 mailto = "root@localhost"
 timezone = "UTC"
-root-password = "hamsci-sigmond"
+# build-usb-v3.sh replaces this line with a fresh hashed password per image.
+root-password-hashed = "@@SET-BY-BUILD@@"
 
 [network]
 source = "from-dhcp"
