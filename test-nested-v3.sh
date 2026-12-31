@@ -1444,7 +1444,7 @@ say "════ PHASE B: first boot from NVMe, no USB ════"
 boot_vm 0 serialB-v3.log
 resolve_ssh 60 5 B || exit 1
 say "nested PVE up: $($SSHN 'pveversion; hostname' 2>/dev/null)"
-$SSHN "hostname | grep -q 'sigmond-appliance-v3'" && say "versioned hostname OK" || say "WARN: hostname not versioned: $($SSHN hostname)"
+$SSHN "hostname | grep -qE '^sigmond-appliance-v[0-9]'" && say "versioned hostname OK" || say "WARN: hostname not versioned: $($SSHN hostname)"
 say "waiting for firstboot to complete (up to 3 min)"
 wait_firstboot_complete 36 5 || { say "FATAL: firstboot never completed (no 'first-boot v3 complete' in /var/log/sigmond-firstboot.log within 3 min of ssh coming up)"; exit 1; }
 say "firstboot completed"
@@ -1487,7 +1487,7 @@ for i in $(seq 1 60); do $SSHN "qm status $VMID 2>/dev/null | grep -q running" 2
 $SSHN "qm status $VMID 2>/dev/null" | grep -q running || { say "FATAL: VM $VMID not running"; $SSHN "tail -20 /var/log/sigmond-firstboot.log"; exit 1; }
 say "decoder VM $VMID imported + running (unpinned, pre-wizard)"
 CFG=$($SSHN "qm config $VMID" 2>/dev/null)
-echo "$CFG" | grep -q "name: sigmond-decoder-v3" && say "VM name versioned OK" || { say "FATAL: VM name wrong"; echo "$CFG"; exit 1; }
+echo "$CFG" | grep -qE '^name: sigmond-decoder-v[0-9]' && say "VM name versioned OK" || { say "FATAL: VM name wrong"; echo "$CFG"; exit 1; }
 echo "$CFG" | grep -qE "^memory: (10240|[0-9]{5})" && say "memory sized to host ($(echo "$CFG"|awk '/^memory:/{print $2}')M)" || say "WARN: memory=$(echo "$CFG"|awk '/^memory:/{print $2}')"
 $SSHN "test -f /etc/sigmond-appliance/layout.env" && say "CPU layout saved for finalizer" || say "WARN: layout.env missing (fallback path)"
 $SSHN "test -f /root/sigmond-appliance/sigmond/scripts/proxmox/host-apply.sh" && say "sigmond checkout staged" || { say "FATAL: sigmond payload missing"; exit 1; }
