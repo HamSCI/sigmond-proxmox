@@ -237,16 +237,22 @@ ONE KEY SERVES THE WHOLE MACHINE: if it uploads for more than one station,
 register the same key on each.
 
 NO SPOTS OR PSWS DATA LEAVE YET: a new station starts with its site sink
-switch at off.  It records and decodes but sends no data; only its heartbeat
-goes out.
-Log in to the VM, watch decode counts with  smd watch wspr  and  smd watch psk,
-check reporter ID, callsign and grid, then run:  smd sink status
-Its site line names the switch (off, fill, upload, or hold on an older
-station) and a reason.
-A reason that does not start with  new station:  means someone set the
-switch on purpose: ask your fleet admin.  If it starts with  new station:
-run:
-    smd sink upload
+switch at off.  It records and decodes but stores no spots and sends no data;
+only its heartbeat goes out.  Open  http://<host-ip>:8000/setup  from another
+computer, or log in to the VM and run:
+    smd setup
+(An image older than v3.104 has no  smd setup.  There, check the callsign and
+grid square, then go straight to  smd sink upload.)
+It shows four steps.
+  1. Read the callsign, reporter ID and grid square.  If they are right, run:
+         smd setup confirm
+     The station now stores what it decodes.  It still sends nothing.
+  2. Check that each sensor works.
+  3. After fifteen minutes, check that data reach the station's own store.
+  4. When you decide to send, run:
+         smd sink upload
+If  smd sink status  gives a reason that does not start with  new station:
+someone set the switch on purpose: ask your fleet admin.
 From about 01:00 to about 05:00 UTC, while data packs, that command refuses;
 run it again when packing ends.
 (INSTALL.md section 9 has the details.)

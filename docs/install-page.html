@@ -281,7 +281,7 @@ The decoder VM then installs itself automatically.</div>
 
 <div class="note key">
   <p><b>A new station starts with its site sink switch at <span class="switch off">off</span>.</b>
-  It records and decodes, but sends no spots or data to wsprnet, pskreporter.info,
+  It records and decodes, but stores no spots and sends no data to wsprnet, pskreporter.info,
   wsprdaemon.org or PSWS. That
   way nothing leaves until you know the station hears well and reports the right
   callsign and grid.</p>
@@ -300,7 +300,7 @@ The decoder VM then installs itself automatically.</div>
                       Fix: sigmond-vm sudo systemctl restart mag-recorder
  wait  GRAPE          first files due in about 7 min (hf-timestd started 4 min ago)
  ok    storage        /var/lib has 61 % free
- wait  uploads        off, new station: check the lines above, then run: sigmond-vm smd sink upload
+ wait  uploads        off, new station: it stores no spots until you confirm its name and place; run: sigmond-vm smd setup confirm
  --    meteor scatter not on this station
  ok    receiver page  IPv4 http://192.168.1.50:8081   IPv6 http://[2601:db8::50]:8081
  ok    station pages  IPv4 http://192.168.1.50:8000   IPv6 http://[2601:db8::50]:8000
@@ -337,10 +337,30 @@ FAIL  (1 failing, 2 waiting)</pre>
 </div>
 
 <div class="step">
-  <span class="num">step 9</span><h3>Raise the site sink switch</h3>
+  <span class="num">step 9</span><h3>Follow the station's four steps, then decide about uploads</h3>
   <p>A new station's uploads line reads <span class="mono">wait</span> and says
-  <span class="mono">new station</span>. When every other line shows <span class="mono">ok</span>
-  or <span class="mono">--</span>, turn uploads on, still at the host's login:</p>
+  <span class="mono">new station</span>. From any computer on the station's network, open
+  <span class="mono">http://&lt;host address&gt;:8000/setup</span>, or type
+  <span class="mono">sigmond-vm smd setup</span> at the host's login. Both show four steps:</p>
+  <ol>
+  <li><b>Who and where the station is.</b> Read the callsign, the reporter ID and the grid
+  square. If one is wrong, run <span class="mono">sigmond-setup --reconfigure</span>. When all
+  are right, type <span class="mono">sigmond-vm smd setup confirm</span>. The station now stores
+  what it decodes. It still sends nothing.</li>
+  <li><b>The sensors.</b> The receiver, the antenna, the GPS clock, the timing and the
+  magnetometer each get a line that says what the station found.</li>
+  <li><b>Data in the station's own store.</b> Allow fifteen minutes after step 1. Then each
+  line should say that recent data arrived under the station's own name.</li>
+  <li><b>Decide about sending.</b> The page names what goes where. Nothing obliges you to send
+  today: the station keeps recording. It drops its oldest stored spots in time.</li>
+  </ol>
+  <div class="note">
+    <p><b>An image older than v3.104 has no <span class="mono">smd setup</span>,</b> and its
+    uploads line names <span class="mono">smd sink upload</span> instead. There, check that every
+    other line shows <span class="mono">ok</span> or <span class="mono">--</span>, check the
+    callsign and grid square, and skip the four steps.</p>
+  </div>
+  <p>When you decide to send, turn uploads on:</p>
   <pre>sigmond-vm smd sink upload
 sigmond-check       # the uploads line shows ok after the first delivery, within 30 minutes</pre>
   <p>An uploads line that shows <span class="mono">FAIL</span> with <span class="mono">off</span>
@@ -478,7 +498,8 @@ then shipped to its permanent home. Keep the site sink switch at
 <span class="switch off">off</span> until the station knows where it stands.</p>
 <ol>
 <li>At the staging site, leave the switch at <span class="mono">off</span>; a new station
-starts that way. Check reception with the waterfall and <span class="mono">smd watch wspr</span>.
+starts that way. Do not run <span class="mono">smd setup confirm</span> there: the grid square
+is not the station's own yet. Check reception with the waterfall and <span class="mono">smd watch wspr</span>.
 No data leaves the station.</li>
 <li>At the destination, log in to the host and run <span class="mono">sigmond-setup --reconfigure</span>.</li>
 <li>Answer the questions again. The wizard asks for your reporter ID and PSWS IDs afresh,
@@ -490,7 +511,8 @@ itself.</li>
 <li>On the recorder, check the identity with
 <span class="mono">grep -E 'reporter_id|callsign|grid' /etc/sigmond/site-profile.toml</span>,
 then run <span class="mono">smd sink status</span>. With the reason
-<span class="mono">new station: …</span>, run <span class="mono">smd sink upload</span>. If it
+<span class="mono">new station: …</span>, follow the four steps of
+<span class="mono">smd setup</span> (step 9 above), then run <span class="mono">smd sink upload</span>. If it
 already says <span class="switch up">upload</span>, someone raised it earlier. Any other
 reason, or <span class="mono">fill</span> or <span class="mono">hold (legacy)</span>: ask your fleet admin. Check wsprnet about
 fifteen minutes later.</li>
