@@ -953,7 +953,7 @@ PMHOST="$($SSHN hostname 2>/dev/null)"
 # — exactly the capability the guard exists to remove — so the effective
 # check is (built-in) AND (env, if set): an operator can make the guard
 # stricter, and cannot make it looser.
-NESTED_PM_RE_BUILTIN='^(N0CALL-T1-PM|sigmond-appliance-v3)'
+NESTED_PM_RE_BUILTIN='^(N0CALL-T1-PM|sigmond-appliance-v[0-9])'
 printf '%s\n' "$PMHOST" | grep -qE "$NESTED_PM_RE_BUILTIN" \
     || fatal - "target guard: nested PM hostname '$PMHOST' does not match the nested naming $NESTED_PM_RE_BUILTIN — refusing to touch it (this is how the rig stays incapable of reaching the real fleet)"
 if [ -n "${NESTED_PM_RE:-}" ]; then
@@ -962,7 +962,7 @@ if [ -n "${NESTED_PM_RE:-}" ]; then
 fi
 VMNAME="$($SSHN "qm config $VMID 2>/dev/null" | sed -n 's/^name: //p')"
 case "$VMNAME" in
-    N0CALL-T1|sigmond-decoder-v3) : ;;
+    N0CALL-T1|sigmond-decoder-v[0-9]*) : ;;
     *) fatal - "target guard: VM $VMID on $PMHOST is named '$VMNAME', not the nested rig's wizard-configured name — refusing to exec into it" ;;
 esac
 say "target guard OK: loopback forward → nested PM '$PMHOST' → VM $VMID '$VMNAME'"

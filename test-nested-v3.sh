@@ -1444,7 +1444,7 @@ say "════ PHASE B: first boot from NVMe, no USB ════"
 boot_vm 0 serialB-v3.log
 resolve_ssh 60 5 B || exit 1
 say "nested PVE up: $($SSHN 'pveversion; hostname' 2>/dev/null)"
-$SSHN "hostname | grep -q 'sigmond-appliance-v3'" && say "versioned hostname OK" || say "WARN: hostname not versioned: $($SSHN hostname)"
+$SSHN "hostname | grep -qE '^sigmond-appliance-v[0-9]'" && say "versioned hostname OK" || say "WARN: hostname not versioned: $($SSHN hostname)"
 say "waiting for firstboot to complete (up to 3 min)"
 wait_firstboot_complete 36 5 || { say "FATAL: firstboot never completed (no 'first-boot v3 complete' in /var/log/sigmond-firstboot.log within 3 min of ssh coming up)"; exit 1; }
 say "firstboot completed"
@@ -1487,7 +1487,7 @@ for i in $(seq 1 60); do $SSHN "qm status $VMID 2>/dev/null | grep -q running" 2
 $SSHN "qm status $VMID 2>/dev/null" | grep -q running || { say "FATAL: VM $VMID not running"; $SSHN "tail -20 /var/log/sigmond-firstboot.log"; exit 1; }
 say "decoder VM $VMID imported + running (unpinned, pre-wizard)"
 CFG=$($SSHN "qm config $VMID" 2>/dev/null)
-echo "$CFG" | grep -q "name: sigmond-decoder-v3" && say "VM name versioned OK" || { say "FATAL: VM name wrong"; echo "$CFG"; exit 1; }
+echo "$CFG" | grep -qE '^name: sigmond-decoder-v[0-9]' && say "VM name versioned OK" || { say "FATAL: VM name wrong"; echo "$CFG"; exit 1; }
 echo "$CFG" | grep -qE "^memory: (10240|[0-9]{5})" && say "memory sized to host ($(echo "$CFG"|awk '/^memory:/{print $2}')M)" || say "WARN: memory=$(echo "$CFG"|awk '/^memory:/{print $2}')"
 $SSHN "test -f /etc/sigmond-appliance/layout.env" && say "CPU layout saved for finalizer" || say "WARN: layout.env missing (fallback path)"
 $SSHN "test -f /root/sigmond-appliance/sigmond/scripts/proxmox/host-apply.sh" && say "sigmond checkout staged" || { say "FATAL: sigmond payload missing"; exit 1; }
@@ -1918,12 +1918,15 @@ $SSHN "grep -q 'Sigmond appliance' /etc/issue" 2>/dev/null \
 # station's whole stack unattended; `smd adopt` replaced that and asks first.
 # So this asserts BOTH that the survivor is armed and that the retired one is
 # gone — a leftover sentinel would quietly restore the auto-start.
-V34=$($SSHN "qm guest exec $VMID --timeout 60 -- bash -lc 'echo LOC-\$(systemctl is-enabled sigmond-location-check.timer 2>&1); echo SENT-\$(systemctl is-enabled sigmond-sdr-sentinel.timer 2>&1); test -s /etc/fftw/wisdomf && echo WISDOM-OK; test -x /usr/local/sbin/sigmond-site-timing && echo TIMING-OK; grep -q \"^v3\" /etc/sigmond-appliance/version 2>/dev/null && echo VMVER-OK'" 2>&1)
+V34=$($SSHN "qm guest exec $VMID --timeout 60 -- bash -lc 'echo LOC-\$(systemctl is-enabled sigmond-location-check.timer 2>&1); echo SENT-\$(systemctl is-enabled sigmond-sdr-sentinel.timer 2>&1); test -s /etc/fftw/wisdomf && echo WISDOM-OK; test -x /usr/local/sbin/sigmond-site-timing && echo TIMING-OK; sed -n \"1s/^/VMVER-/p\" /etc/sigmond-appliance/version 2>/dev/null'" 2>&1)
 echo "$V34" | grep -q "LOC-enabled" || { say "FATAL: location-check timer not enabled in VM"; exit 1; }
 echo "$V34" | grep -q "SENT-enabled" && { say "FATAL: retired sdr-sentinel timer still armed in VM"; exit 1; }
 echo "$V34" | grep -q WISDOM-OK || { say "FATAL: FFT wisdom not seeded in VM"; exit 1; }
 echo "$V34" | grep -q TIMING-OK || { say "FATAL: sigmond-site-timing not installed in VM"; exit 1; }
-echo "$V34" | grep -q VMVER-OK  || { say "FATAL: appliance version not stamped into VM"; exit 1; }
+HVER=$($SSHN "head -1 /etc/sigmond-appliance/version" 2>/dev/null | tr -d '[:space:]')
+{ [[ "$HVER" == v[0-9]* ]] && echo "$V34" | grep -qE "VMVER-${HVER//./\\.}(\\\\n|\"|\$)"; } \
+    || { say "FATAL: the VM's appliance version is not the host's ('$HVER')"; echo "$V34" | tail -4; exit 1; }
+say "appliance version $HVER stamped into the VM ✓"
 UT=$($SSHN "qm guest exec $VMID --timeout 30 -- bash -lc 'command -v btop; command -v tmux; cat /home/hamsci/.tmux.conf 2>/dev/null'" 2>&1)
 echo "$UT" | grep -q "bin/btop" && echo "$UT" | grep -q "bin/tmux" && echo "$UT" | grep -q "mouse on" \
     && say "operator utils (btop/tmux + tmux.conf) ✓" \
