@@ -420,6 +420,11 @@ network, and so does this command:
 sigmond-vm smd setup
 ```
 
+> **An image older than v3.104 has no `smd setup`,** and its uploads line names
+> `smd sink upload` instead.  There, check that every other line of `sigmond-check`
+> shows `ok` or `--`, check the callsign and grid square, skip the four steps, and run
+> `sigmond-vm smd sink upload`.
+
 1. **Who and where the station is.**  Read the callsign, the reporter ID and the grid
    square.  If one is wrong, run `sigmond-setup --reconfigure`.  When all are right, say so:
 

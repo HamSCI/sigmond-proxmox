@@ -354,6 +354,12 @@ FAIL  (1 failing, 2 waiting)</pre>
   <li><b>Decide about sending.</b> The page names what goes where. Nothing obliges you to send
   today: the station keeps recording. It drops its oldest stored spots in time.</li>
   </ol>
+  <div class="note">
+    <p><b>An image older than v3.104 has no <span class="mono">smd setup</span>,</b> and its
+    uploads line names <span class="mono">smd sink upload</span> instead. There, check that every
+    other line shows <span class="mono">ok</span> or <span class="mono">--</span>, check the
+    callsign and grid square, and skip the four steps.</p>
+  </div>
   <p>When you decide to send, turn uploads on:</p>
   <pre>sigmond-vm smd sink upload
 sigmond-check       # the uploads line shows ok after the first delivery, within 30 minutes</pre>
