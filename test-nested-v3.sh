@@ -1918,12 +1918,15 @@ $SSHN "grep -q 'Sigmond appliance' /etc/issue" 2>/dev/null \
 # station's whole stack unattended; `smd adopt` replaced that and asks first.
 # So this asserts BOTH that the survivor is armed and that the retired one is
 # gone — a leftover sentinel would quietly restore the auto-start.
-V34=$($SSHN "qm guest exec $VMID --timeout 60 -- bash -lc 'echo LOC-\$(systemctl is-enabled sigmond-location-check.timer 2>&1); echo SENT-\$(systemctl is-enabled sigmond-sdr-sentinel.timer 2>&1); test -s /etc/fftw/wisdomf && echo WISDOM-OK; test -x /usr/local/sbin/sigmond-site-timing && echo TIMING-OK; grep -q \"^v3\" /etc/sigmond-appliance/version 2>/dev/null && echo VMVER-OK'" 2>&1)
+V34=$($SSHN "qm guest exec $VMID --timeout 60 -- bash -lc 'echo LOC-\$(systemctl is-enabled sigmond-location-check.timer 2>&1); echo SENT-\$(systemctl is-enabled sigmond-sdr-sentinel.timer 2>&1); test -s /etc/fftw/wisdomf && echo WISDOM-OK; test -x /usr/local/sbin/sigmond-site-timing && echo TIMING-OK; sed -n \"1s/^/VMVER-/p\" /etc/sigmond-appliance/version 2>/dev/null'" 2>&1)
 echo "$V34" | grep -q "LOC-enabled" || { say "FATAL: location-check timer not enabled in VM"; exit 1; }
 echo "$V34" | grep -q "SENT-enabled" && { say "FATAL: retired sdr-sentinel timer still armed in VM"; exit 1; }
 echo "$V34" | grep -q WISDOM-OK || { say "FATAL: FFT wisdom not seeded in VM"; exit 1; }
 echo "$V34" | grep -q TIMING-OK || { say "FATAL: sigmond-site-timing not installed in VM"; exit 1; }
-echo "$V34" | grep -q VMVER-OK  || { say "FATAL: appliance version not stamped into VM"; exit 1; }
+HVER=$($SSHN "head -1 /etc/sigmond-appliance/version" 2>/dev/null | tr -d '[:space:]')
+{ [[ "$HVER" == v[0-9]* ]] && echo "$V34" | grep -qE "VMVER-${HVER//./\\.}(\\\\n|\"|\$)"; } \
+    || { say "FATAL: the VM's appliance version is not the host's ('$HVER')"; echo "$V34" | tail -4; exit 1; }
+say "appliance version $HVER stamped into the VM ✓"
 UT=$($SSHN "qm guest exec $VMID --timeout 30 -- bash -lc 'command -v btop; command -v tmux; cat /home/hamsci/.tmux.conf 2>/dev/null'" 2>&1)
 echo "$UT" | grep -q "bin/btop" && echo "$UT" | grep -q "bin/tmux" && echo "$UT" | grep -q "mouse on" \
     && say "operator utils (btop/tmux + tmux.conf) ✓" \
