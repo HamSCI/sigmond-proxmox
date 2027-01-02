@@ -2116,6 +2116,8 @@ RNCONF
     # The tunnel, now and every two minutes from here on.
     "$0" || return 1
     systemctl enable --now sigmond-radionet.timer >/dev/null 2>&1
+    # Each stream only to the hosts that joined it.
+    systemctl enable --now sigmond-radionet-mdb.service >/dev/null 2>&1
 
     # The VM's half: its radio NIC, radiod's ttl and iface, and a restart.
     echo "sigmond-radionet: configuring VM $vmid (smd radionet apply; it restarts the station)"
@@ -2143,6 +2145,7 @@ radionet_status() {
 try: l=json.load(sys.stdin)[0]; print(l.get("ifalias") or "sigmond-radionet inet", "VNI", l["linkinfo"]["info_data"].get("id"), l.get("operstate"))
 except Exception: print("MISSING")')"
     echo "  peers:   $(bridge fdb show dev "$VX" 2>/dev/null | awk '$1=="00:00:00:00:00:00"{printf "%s ", $3}')(configured: ${RADIONET_PEERS:-})"
+    echo "  per-group delivery: $(systemctl is-active sigmond-radionet-mdb.service 2>/dev/null), $(bridge mdb show dev "$VX" 2>/dev/null | grep -c ' dst ') entries"
     echo "  dropped from non-peers: $(nft list table $NFT_TABLE 2>/dev/null | sed -n 's/.*counter packets \([0-9]*\).* drop.*/\1/p' | head -1) packets"
     echo "  rx/tx:   $(( $(cat /sys/class/net/$VX/statistics/rx_bytes 2>/dev/null || echo 0) / 1048576 )) / $(( $(cat /sys/class/net/$VX/statistics/tx_bytes 2>/dev/null || echo 0) / 1048576 )) MiB since the tunnel came up"
     echo "  VM $vmid: $(qm config "$vmid" 2>/dev/null | sed -n 's/^net1: /net1 /p')"
@@ -2310,6 +2313,306 @@ OnUnitActiveSec=2min
 WantedBy=timers.target
 RNTMREOF
 systemctl enable sigmond-radionet.timer 2>/dev/null
+
+# Per-group delivery: a group crosses only to the hosts that joined it, not to
+# every host in the tunnel's flood list.  Runs only where the site has a radio
+# network (ConditionPathExists); `sigmond-radionet setup` starts it there.
+cat > /usr/local/sbin/sigmond-radionet-mdb <<'RADIONETMDBEOF'
+#!/usr/bin/env python3
+"""sigmond-radionet-mdb -- send each multicast group over the radionet tunnel only
+to the hosts that joined it.
+
+Why: sigmond-radionet's IGMP snooping keeps a group nobody joined out of the
+tunnel.  But once ONE host has joined it, the kernel copies the group to EVERY
+peer in the tunnel's flood list.  KFS 2026-12-26: one host turned 44 Mb/s of
+radiod streams into 174 Mb/s of tunnel traffic for 4 peers, and only one of
+them had joined.
+
+How: VXLAN MDB entries (proven on Linux 6.12 with iproute2 6.15).  A group with entries goes
+only to the peers they name; a group with none goes to the whole flood list.
+  * Listen to the IGMP arriving from the tunnel, and map each joiner's MAC to
+    its peer host with the tunnel's own forwarding table.
+  * Keep, per group, the peers whose join has not expired (HOLD seconds, a bit
+    over IGMP's 260 s), and make `bridge mdb` match.
+  * ONE host's entry cuts off every other host that wants the group and has not
+    been heard yet.  So for the first LEARN seconds (a bit over the 125 s
+    between IGMP queries, which every member answers) only listen: the groups
+    keep going to everyone.
+  * 224.0.0.0/24 (IGMP reports, mDNS) is never steered: every host needs it.
+  * On start and on exit, remove every entry: back to the flood list.
+If this stops, or the kernel is too old, the streams still flow; they only cost
+more bandwidth.
+"""
+import json, os, signal, socket, struct, subprocess, sys, time
+
+VX = os.environ.get("RADIONET_VX", "vxradio")
+HOLD = float(os.environ.get("RADIONET_MDB_HOLD", "270"))
+LEARN = float(os.environ.get("RADIONET_MDB_LEARN", "140"))
+TICK = float(os.environ.get("RADIONET_MDB_TICK", "5"))
+ETH_P_ALL = 0x0003
+PACKET_OUTGOING = 4
+
+members = {}          # group -> {vtep: expiry}
+mac2vtep = {}         # inner MAC -> VTEP ip
+pending = []          # (mac, group, join?, when) seen before the MAC was in the FDB
+failed = set()        # bridge errors already reported
+
+
+def log(msg):
+    print(f"sigmond-radionet-mdb: {msg}", flush=True)
+
+
+def run(args):
+    return subprocess.run(args, capture_output=True, text=True)
+
+
+def bridge_json(*args):
+    r = run(["bridge", "-j", *args])
+    if r.returncode != 0 or not r.stdout.strip():
+        return []
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return []
+
+
+def refresh_fdb():
+    mac2vtep.clear()
+    for e in bridge_json("fdb", "show", "dev", VX):
+        mac, dst = e.get("mac"), e.get("dst")
+        if mac and dst and mac != "00:00:00:00:00:00":
+            mac2vtep[mac.lower()] = dst
+
+
+def current_mdb():
+    """Set of (group, dst) VXLAN MDB entries on VX."""
+    have = set()
+    for blk in bridge_json("mdb", "show", "dev", VX):
+        for e in blk.get("mdb", []) if isinstance(blk, dict) else []:
+            if e.get("port") == VX and e.get("dst"):
+                have.add((e["grp"], e["dst"]))
+    return have
+
+
+def mdb(op, pairs):
+    """Add or remove (group, peer) entries with ONE bridge command.  While only
+    some of a group's peers are listed, the others get nothing.  With a process
+    per entry that lasted milliseconds, and the live test caught a second host
+    losing packets at every restart."""
+    if not pairs:
+        return
+    end = " permanent" if op == "add" else ""
+    r = subprocess.run(["bridge", "-force", "-batch", "-"], capture_output=True, text=True,
+                       input="".join(f"mdb {op} dev {VX} port {VX} grp {g}{end} dst {d}\n"
+                                     for g, d in sorted(pairs)))
+    why = r.stderr.strip()
+    if r.returncode != 0 and why not in failed:     # retried every tick: say it once
+        failed.add(why)
+        log(f"{op} failed: {why}")
+
+
+def flush(reason):
+    have = current_mdb()
+    mdb("del", have)
+    log(f"{reason}: removed {len(have)} entries; every peer gets every joined group")
+
+
+def steerable(grp):
+    o = [int(x) for x in grp.split(".")]
+    return 224 <= o[0] <= 239 and not (o[0] == 224 and o[1] == 0 and o[2] == 0)
+
+
+def note(mac, grp, join, now):
+    if not steerable(grp):
+        return
+    vtep = mac2vtep.get(mac)
+    if vtep is None:
+        refresh_fdb()                   # this very packet taught the kernel the MAC
+        vtep = mac2vtep.get(mac)
+    if vtep is None:
+        pending.append((mac, grp, join, now)); return
+    g = members.setdefault(grp, {})
+    if join:
+        if vtep not in g:
+            log(f"join {grp} from {vtep} ({mac})")
+        g[vtep] = now + HOLD
+    elif vtep in g:
+        # IGMP leave: the joiner may share its peer with other members still in
+        # the group; their next report (<= query interval) re-adds the peer.  Keep
+        # it a short while so a quick leave/join does not cut anyone off.
+        g[vtep] = min(g[vtep], now + 30)
+
+
+def parse_igmp(mac, payload, now):
+    t = payload[0]
+    if t == 0x22 and len(payload) >= 8:                     # IGMPv3 report
+        nrec = struct.unpack("!H", payload[6:8])[0]
+        off = 8
+        for _ in range(nrec):
+            if off + 8 > len(payload):
+                break
+            rtype, aux, nsrc = payload[off], payload[off + 1], struct.unpack("!H", payload[off + 2:off + 4])[0]
+            grp = socket.inet_ntoa(payload[off + 4:off + 8])
+            # EXCLUDE{} / TO_EX = join (any-source); INCLUDE/ALLOW with sources = join;
+            # INCLUDE{} / TO_IN{} = leave.  BLOCK only narrows sources: ignore.
+            if rtype in (2, 4):
+                note(mac, grp, True, now)
+            elif rtype in (1, 3, 5):
+                note(mac, grp, nsrc > 0, now)
+            off += 8 + 4 * nsrc + 4 * aux
+    elif t in (0x16, 0x12) and len(payload) >= 8:           # IGMPv2/v1 report
+        note(mac, socket.inet_ntoa(payload[4:8]), True, now)
+    elif t == 0x17 and len(payload) >= 8:                   # IGMPv2 leave
+        note(mac, socket.inet_ntoa(payload[4:8]), False, now)
+
+
+# Classic BPF for "ip proto 2" (tcpdump -ddd): the kernel hands us IGMP only, not
+# every RTP packet crossing the tunnel (KFS-MAIN-PM: 45 Mb/s cost 9% CPU in Python).
+IGMP_BPF = [(0x28, 0, 0, 12), (0x15, 0, 3, 0x0800), (0x30, 0, 0, 23),
+            (0x15, 0, 1, 2), (0x06, 0, 0, 262144), (0x06, 0, 0, 0)]
+SO_ATTACH_FILTER = 26
+
+
+def attach_igmp_filter(s):
+    import ctypes
+    prog = b"".join(struct.pack("HBBI", *ins) for ins in IGMP_BPF)
+    buf = ctypes.create_string_buffer(prog)
+    fprog = struct.pack("HL", len(IGMP_BPF), ctypes.addressof(buf))
+    s.setsockopt(socket.SOL_SOCKET, SO_ATTACH_FILTER, fprog)
+    return buf                       # keep alive until the socket is bound
+
+
+def open_sock():
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
+    _keep = attach_igmp_filter(s)
+    s.bind((VX, 0))
+    s.settimeout(1.0)
+    return s, socket.if_nametoindex(VX)
+
+
+def reconcile(now):
+    want = set()
+    for grp, peers in list(members.items()):
+        for vtep, exp in list(peers.items()):
+            if exp < now:
+                del peers[vtep]
+                log(f"expire {grp} at {vtep}")
+        if not peers:
+            del members[grp]
+            continue
+        want |= {(grp, v) for v in peers}
+    have = current_mdb()
+    mdb("add", want - have)
+    mdb("del", have - want)
+
+
+def vx_index():
+    try:
+        return socket.if_nametoindex(VX)
+    except OSError:
+        return None
+
+
+def retry_pending(now):
+    backlog = pending[:]
+    pending.clear()
+    for mac, grp, join, t in backlog:
+        if now - t < HOLD:
+            note(mac, grp, join, t)
+
+
+def main():
+    stop = {"now": False}
+
+    def on_sig(*_):
+        stop["now"] = True
+    signal.signal(signal.SIGTERM, on_sig)
+    signal.signal(signal.SIGINT, on_sig)
+
+    flush("start")
+    sock = ifidx = None
+    learn_until = last = 0.0
+    waiting = False
+    try:
+        while not stop["now"]:
+            # Monotonic: a clock step on the host must not expire every join.
+            now = time.monotonic()
+            if sock is None or vx_index() != ifidx:
+                # First start, or sigmond-radionet rebuilt the tunnel.  A new
+                # tunnel has no entries and may have new peers: learn afresh.
+                if sock is not None:
+                    sock.close()
+                    sock = None
+                members.clear()
+                pending.clear()
+                try:
+                    sock, ifidx = open_sock()
+                except OSError:
+                    if not waiting:
+                        log(f"waiting for {VX}")
+                        waiting = True
+                    time.sleep(1)
+                    continue
+                waiting = False
+                learn_until = now + LEARN
+                log(f"listening on {VX}; sending to every peer for {LEARN:.0f}s while learning who joined")
+            try:
+                frame, addr = sock.recvfrom(2048)
+            except socket.timeout:
+                frame = None
+            except OSError:                             # tunnel down or gone
+                time.sleep(1)
+                continue
+            now = time.monotonic()
+            heard = False
+            if frame and addr[2] != PACKET_OUTGOING and len(frame) >= 34 \
+                    and frame[12:14] == b"\x08\x00" and frame[23] == 2:
+                ihl = (frame[14] & 0x0F) * 4
+                mac = ":".join(f"{b:02x}" for b in frame[6:12])
+                if len(frame) >= 14 + ihl + 8:
+                    parse_igmp(mac, frame[14 + ihl:], now)
+                    heard = True
+            # A join is acted on at once: once a group has entries, a new peer
+            # gets nothing until it is added.
+            if heard or now - last >= TICK:
+                last = now
+                refresh_fdb()
+                retry_pending(now)
+                if now >= learn_until:
+                    reconcile(now)
+    finally:
+        flush("stop")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--flush"]:          # ExecStopPost: clean up after a kill -9
+        flush("flush")
+        sys.exit(0)
+    sys.exit(main())
+RADIONETMDBEOF
+chmod +x /usr/local/sbin/sigmond-radionet-mdb
+
+cat > /etc/systemd/system/sigmond-radionet-mdb.service <<'RNMDBEOF'
+[Unit]
+Description=Sigmond site radio network: send each stream only to the hosts that joined it
+After=network-online.target sigmond-radionet.service
+Wants=network-online.target
+ConditionPathExists=/etc/sigmond/radionet.conf
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/sigmond/radionet.conf
+ExecStart=/usr/bin/python3 /usr/local/sbin/sigmond-radionet-mdb
+# The program removes its entries when it stops; this covers a kill -9.
+ExecStopPost=/usr/bin/python3 /usr/local/sbin/sigmond-radionet-mdb --flush
+Restart=always
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
+RNMDBEOF
+systemctl enable sigmond-radionet-mdb.service 2>/dev/null
 
 # ── networking.service must never cost us the whole machine ────────────────
 # ⛔ THE REAL LESSON OF AI6VN, 2026-10-15.  One wrong word in
